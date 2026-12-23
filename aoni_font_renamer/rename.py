@@ -136,21 +136,27 @@ def text_log(logfile, arguments):
 
 
 class FontDiagnosticHandler(logging.Handler):
-    def __init__(self, path):
+    def __init__(self, path, on_event=None):
         super().__init__(logging.WARNING)
         self.path = path
+        self.on_event = on_event
 
     def emit(self, record):
-        print(f'{record.levelname} (fontTools): {record.getMessage()}\n  FILE: {self.path}',
-              file=sys.stderr, flush=True)
+        detail = f'{record.levelname} (fontTools): {record.getMessage()}\n  FILE: {self.path}'
+        print(detail, file=sys.stderr, flush=True)
+        if self.on_event is not None:
+            action = 'error' if record.levelno >= logging.ERROR else 'warning'
+            p = Path(self.path)
+            self.on_event({'type': 'op', 'action': action, 'folder': str(p.parent),
+                           'current': p.name, 'new': p.name, 'detail': detail})
 
 
 @contextlib.contextmanager
-def font_diagnostics(path):
+def font_diagnostics(path, on_event=None):
     """Attach the current font to library diagnostics without duplicate output."""
     logger = logging.getLogger('fontTools')
     previous = (logger.handlers[:], logger.level, logger.propagate)
-    handler = FontDiagnosticHandler(path)
+    handler = FontDiagnosticHandler(path, on_event)
     logger.handlers = [handler]
     logger.setLevel(logging.WARNING)
     logger.propagate = False
@@ -474,64 +480,83 @@ def backup_path(path):
 
 def normalize_retained_names(renamer):
     """Run after deduplication so only original byte identity removes files."""
+    items = [ref for ref in renamer.reserved.values()
+             if ref.path.parent.name.casefold() != 'descartados'
+             and ref.path.suffix.lower() in SINGLE_FONT_SUFFIXES]
+    total = len(items)
     count = 0
-    for ref in list(renamer.reserved.values()):
+    renamer.emit({'type': 'progress', 'phase': 'internal', 'current': 0, 'total': total, 'name': ''})
+    for index, ref in enumerate(items, 1):
         if renamer.should_cancel():
             break
-        if ref.path.parent.name.casefold() == 'descartados' or ref.path.suffix.lower() not in SINGLE_FONT_SUFFIXES:
-            continue
+        renamer.emit({'type': 'progress', 'phase': 'internal', 'current': index - 1, 'total': total, 'name': ref.path.name})
+        if renamer.apply:
+            renamer.emit({'type': 'status', 'path': str(ref.path), 'phase': 'internal', 'status': 'processing'})
+        errors = renamer.errors
+        did_change = False
         try:
             original_dates = FileDates.capture(ref.path) if renamer.apply else None
             original = ref.read()
-            with font_diagnostics(ref.path), TTFont(io.BytesIO(original), recalcTimestamp=False) as font:
+            with font_diagnostics(ref.path, renamer.on_event), TTFont(io.BytesIO(original), recalcTimestamp=False) as font:
                 changes = normalize_internal_names(font)
-                if not changes:
-                    continue
-                print(f'INTERNAL:\n  FILE: {ref.path.name}\n  FOLDER: {ref.path.parent}')
-                for name_id, old, new in changes:
-                    label = f'NAME ID {name_id}' if isinstance(name_id, int) else f'TABLE {name_id}'
-                    print(f'  {label}:\n    CURRENT: {old!r}\n    NEW: {new!r}')
-                if renamer.apply:
-                    # Editing metadata invalidates an existing digital signature.
-                    if 'DSIG' in font:
-                        del font['DSIG']
-                    buffer = io.BytesIO()
-                    font.save(buffer)
-                    updated = buffer.getvalue()
-                    # Ensure the saved result can be read before replacing a file.
-                    with TTFont(io.BytesIO(updated)) as check:
-                        if check.flavor != font.flavor or check.sfntVersion != font.sfntVersion:
-                            raise RuntimeError('Font format changed during normalization')
-                        if normalize_internal_names(check):
-                            raise RuntimeError('Internal normalization did not round-trip')
-                    backup = backup_path(ref.path)
-                    legacy_backup = ref.path.with_name(ref.path.name + '.original.bak')
-                    if backup.parent.is_symlink():
-                        raise ValueError(f'Backup folder is a symlink: {backup.parent}')
-                    if backup.exists() or backup.is_symlink() or legacy_backup.exists() or legacy_backup.is_symlink():
-                        raise FileExistsError(f'Backup already exists; source kept: {backup}')
-                    if ref.path.read_bytes() != original:
-                        raise RuntimeError('Source changed; normalization skipped')
-                    backup.parent.mkdir(exist_ok=True)
-                    with backup.open('xb') as output:
-                        output.write(original)
-                    original_dates.restore(backup)
-                    temp_path = None
-                    try:
-                        with tempfile.NamedTemporaryFile(dir=ref.path.parent, delete=False) as output:
-                            temp_path = Path(output.name)
-                            output.write(updated)
-                        original_dates.restore(temp_path)
+                if changes:
+                    lines = [f'INTERNAL:\n  FILE: {ref.path.name}\n  FOLDER: {ref.path.parent}']
+                    for name_id, old, new in changes:
+                        label = f'NAME ID {name_id}' if isinstance(name_id, int) else f'TABLE {name_id}'
+                        lines.append(f'  {label}:\n    CURRENT: {old!r}\n    NEW: {new!r}')
+                    detail = '\n'.join(lines)
+                    print(detail)
+                    renamer.emit({'type': 'op', 'action': 'internal', 'folder': str(ref.path.parent),
+                                  'current': ref.path.name, 'new': ref.path.name, 'detail': detail})
+                    if renamer.apply:
+                        # Editing metadata invalidates an existing digital signature.
+                        if 'DSIG' in font:
+                            del font['DSIG']
+                        buffer = io.BytesIO()
+                        font.save(buffer)
+                        updated = buffer.getvalue()
+                        # Ensure the saved result can be read before replacing a file.
+                        with TTFont(io.BytesIO(updated)) as check:
+                            if check.flavor != font.flavor or check.sfntVersion != font.sfntVersion:
+                                raise RuntimeError('Font format changed during normalization')
+                            if normalize_internal_names(check):
+                                raise RuntimeError('Internal normalization did not round-trip')
+                        backup = backup_path(ref.path)
+                        legacy_backup = ref.path.with_name(ref.path.name + '.original.bak')
+                        if backup.parent.is_symlink():
+                            raise ValueError(f'Backup folder is a symlink: {backup.parent}')
+                        if backup.exists() or backup.is_symlink() or legacy_backup.exists() or legacy_backup.is_symlink():
+                            raise FileExistsError(f'Backup already exists; source kept: {backup}')
                         if ref.path.read_bytes() != original:
                             raise RuntimeError('Source changed; normalization skipped')
-                        os.replace(temp_path, ref.path)
-                    finally:
-                        if temp_path is not None:
-                            temp_path.unlink(missing_ok=True)
-            count += 1
+                        backup.parent.mkdir(exist_ok=True)
+                        with backup.open('xb') as output:
+                            output.write(original)
+                        original_dates.restore(backup)
+                        temp_path = None
+                        try:
+                            with tempfile.NamedTemporaryFile(dir=ref.path.parent, delete=False) as output:
+                                temp_path = Path(output.name)
+                                output.write(updated)
+                            original_dates.restore(temp_path)
+                            if ref.path.read_bytes() != original:
+                                raise RuntimeError('Source changed; normalization skipped')
+                            os.replace(temp_path, ref.path)
+                        finally:
+                            if temp_path is not None:
+                                temp_path.unlink(missing_ok=True)
+                    count += 1
+                    did_change = True
         except Exception as exc:
             renamer.errors += 1
-            print(f'ERROR (internal names kept): {ref.path}: {exc}')
+            detail = f'ERROR (internal names kept): {ref.path}: {exc}'
+            print(detail)
+            renamer.emit({'type': 'op', 'action': 'error', 'folder': str(ref.path.parent),
+                          'current': ref.path.name, 'new': ref.path.name, 'detail': detail})
+        if renamer.apply:
+            renamer.emit({'type': 'status', 'path': str(ref.path), 'phase': 'internal',
+                          'status': 'error' if renamer.errors > errors else ('done' if did_change else 'unchanged')})
+        renamer.emit({'type': 'progress', 'phase': 'internal', 'current': index, 'total': total, 'name': ref.path.name})
     return count
 
 
@@ -720,7 +745,7 @@ class Retained:
 
 
 class Renamer:
-    def __init__(self, apply=False, keep_duplicates=False, transliterate=True, cancel_requested=None, quarantine_invalid=False):
+    def __init__(self, apply=False, keep_duplicates=False, transliterate=True, cancel_requested=None, quarantine_invalid=False, on_event=None):
         self.quarantine_invalid = quarantine_invalid
         self.quarantined = 0
         self.cancel_requested = cancel_requested
@@ -728,12 +753,17 @@ class Renamer:
         self.apply = apply
         self.keep_duplicates = keep_duplicates
         self.transliterate = transliterate
+        self.on_event = on_event
         self.seen = {}
         self.reserved = {}
         self.metadata = {}
         self.normalized_origins = OrderedDict()
         self.normalized_origin_bytes = 0
         self.changed = self.duplicates = self.errors = 0
+
+    def emit(self, payload):
+        if self.on_event is not None:
+            self.on_event(payload)
 
     def should_cancel(self):
         if self.cancelled or (self.cancel_requested is not None and self.cancel_requested()):
@@ -840,7 +870,10 @@ class Renamer:
     def remove_duplicate(self, source, data, ref):
         if same_path(source, ref.path):
             return
-        print(f'DUPLICATE:\n  CURRENT: {source.name}\n  FOLDER: {source.parent}\n  KEEP: {ref.path}')
+        detail = f'DUPLICATE:\n  CURRENT: {source.name}\n  FOLDER: {source.parent}\n  KEEP: {ref.path}'
+        print(detail)
+        self.emit({'type': 'op', 'action': 'duplicate', 'folder': str(source.parent),
+                   'current': source.name, 'new': '', 'detail': detail})
         if self.apply:
             if source.read_bytes() != data or ref.read() != data:
                 raise RuntimeError('File changed since comparison; duplicate kept')
@@ -862,7 +895,10 @@ class Renamer:
             self.remove_duplicate(source, data, ref)
             return
         if not same_path(source, target):
-            print(f'RENAME:\n  CURRENT: {source.name!r}\n  NEW: {target.name!r}\n  FOLDER: {source.parent}')
+            detail = f'RENAME:\n  CURRENT: {source.name!r}\n  NEW: {target.name!r}\n  FOLDER: {source.parent}'
+            print(detail)
+            self.emit({'type': 'op', 'action': 'rename', 'folder': str(source.parent),
+                       'current': source.name, 'new': target.name, 'detail': detail})
             if self.apply:
                 if source.read_bytes() != data:
                     raise RuntimeError('Source changed since inspection; rename skipped')
@@ -891,7 +927,10 @@ class Renamer:
                     self.extract_member(source, font, source_dates)
                 except Exception as exc:
                     self.errors += 1
-                    print(f'ERROR (collection member {index} kept in original): {source}: {exc}')
+                    detail = f'ERROR (collection member {index} kept in original): {source}: {exc}'
+                    print(detail)
+                    self.emit({'type': 'op', 'action': 'error', 'folder': str(source.parent),
+                               'current': source.name, 'new': source.name, 'detail': detail})
         self.remember(collection_data, Retained(source, source))
 
     def extract_member(self, source, font, source_dates=None):
@@ -909,7 +948,10 @@ class Renamer:
             self.remember(data, ref)
             print(f'EXTRACT SKIPPED (already present): {source} -> {target}')
             return
-        print(f'EXTRACT:\n  COLLECTION: {source.name}\n  NEW: {target.name}\n  FOLDER: {source.parent}\n  Collection retained.')
+        detail = f'EXTRACT:\n  COLLECTION: {source.name}\n  NEW: {target.name}\n  FOLDER: {source.parent}\n  Collection retained.'
+        print(detail)
+        self.emit({'type': 'op', 'action': 'extract', 'folder': str(source.parent),
+                   'current': source.name, 'new': target.name, 'detail': detail})
         if self.apply:
             with target.open('xb') as output:
                 output.write(data)
@@ -937,7 +979,11 @@ class Renamer:
         while target.exists() or target.is_symlink() or self.key(target) in self.reserved:
             target = folder / f'{source.stem} ({number}){source.suffix}'
             number += 1
-        print(f'DISCARD:\n  CURRENT: {source.name!r}\n  NEW: {str(Path("DESCARTADOS") / target.name)!r}\n  FOLDER: {source.parent}\n  REASON: {reason}')
+        rel = str(Path('DESCARTADOS') / target.name)
+        detail = f'DISCARD:\n  CURRENT: {source.name!r}\n  NEW: {rel!r}\n  FOLDER: {source.parent}\n  REASON: {reason}'
+        print(detail)
+        self.emit({'type': 'op', 'action': 'discard', 'folder': str(source.parent),
+                   'current': source.name, 'new': rel, 'detail': detail})
         if self.apply:
             folder.mkdir(exist_ok=True)
             if source.read_bytes() != data:
@@ -960,28 +1006,43 @@ class Renamer:
         return True
 
     def process(self, paths):
-        for source in paths:
+        total = len(paths)
+        self.emit({'type': 'progress', 'phase': 'file', 'current': 0, 'total': total, 'name': ''})
+        for index, source in enumerate(paths, 1):
             if self.should_cancel():
                 break
+            self.emit({'type': 'progress', 'phase': 'file', 'current': index - 1, 'total': total, 'name': source.name})
+            if self.apply:
+                self.emit({'type': 'status', 'path': str(source), 'phase': 'file', 'status': 'processing'})
+            errors, changed, duplicates = self.errors, self.changed, self.duplicates
             try:
-                with font_diagnostics(source):
+                with font_diagnostics(source, self.on_event):
                     if self.quarantine_invalid and self.discard_nonfont(source):
-                        continue
-                    if source.suffix.lower() in {'.ttc', '.otc'}:
+                        pass
+                    elif source.suffix.lower() in {'.ttc', '.otc'}:
                         self.unpack_collection(source)
                     else:
                         self.rename_font(source)
             except Exception as exc:
                 self.errors += 1
-                print(f'ERROR (kept): {source}: {exc}')
+                detail = f'ERROR (kept): {source}: {exc}'
+                print(detail)
+                self.emit({'type': 'op', 'action': 'error', 'folder': str(source.parent),
+                           'current': source.name, 'new': source.name, 'detail': detail})
+            if self.apply:
+                status = ('error' if self.errors > errors
+                          else ('done' if self.changed > changed or self.duplicates > duplicates
+                                else ('not_processed' if self.cancelled else 'unchanged')))
+                self.emit({'type': 'status', 'path': str(source), 'phase': 'file', 'status': status})
+            self.emit({'type': 'progress', 'phase': 'file', 'current': index, 'total': total, 'name': source.name})
 
 
-def collect_files(paths):
+def collect_files(paths, recursive=True):
     files = set()
     for path in paths:
         if not path.exists():
             raise FileNotFoundError(path)
-        candidates = path.rglob('*') if path.is_dir() else [path]
+        candidates = (path.rglob('*') if recursive else path.iterdir()) if path.is_dir() else [path]
         for candidate in candidates:
             if (candidate.is_file() and not candidate.is_symlink()
                     and candidate.suffix.lower() in FONT_SUFFIXES
@@ -1010,14 +1071,24 @@ def main(argv=None):
     parser.add_argument('--no-transliterate', action='store_true', help='Use only the original internal name')
     parser.add_argument('--dry-run', action='store_true', help='Explicit preview; cannot be combined with --apply')
     parser.add_argument('--normalize-internal', action='store_true', help='Also clean internal display names; --apply creates backups in a BAK subfolder')
+    parser.add_argument('--no-recursive', action='store_true', help='Process only files directly inside the supplied folders without descending into subfolders')
     parser.add_argument('--log', nargs='?', type=Path,
                         const=Path(f'aoni_font_renamer[{datetime.now().astimezone().date().isoformat()}].log'),
                         metavar='PATH',
                         help='Append all output to a UTF-8 log; without PATH use aoni_font_renamer[YYYY-MM-DD].log in the current folder')
     parser.add_argument('--cancel-file', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--gui-events', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.apply and args.dry_run:
         parser.error('--apply and --dry-run cannot be combined')
+    # Capture stdout before text_log wraps it so GUI_EVENT lines stay out of log files.
+    event_stream = sys.stdout
+    on_event = None
+    if args.gui_events:
+        def emit_event(payload):
+            event_stream.write('GUI_EVENT: ' + json.dumps(payload, ensure_ascii=False) + '\n')
+            event_stream.flush()
+        on_event = emit_event
     if args.log is not None:
         if args.log.suffix.lower() in FONT_SUFFIXES or args.log.name.lower().endswith('.original.bak') or args.log.is_symlink():
             parser.error('--log must not point to a font, normalization backup or symlink')
@@ -1028,25 +1099,28 @@ def main(argv=None):
         except OSError as exc:
             parser.error(f'Cannot open log; no fonts changed: {exc}')
         with logfile, text_log(logfile, list(argv) if argv is not None else sys.argv[1:]):
-            result = run_command(args, parser)
+            result = run_command(args, parser, on_event=on_event)
             print(f'EXIT STATUS: {result}')
             return result
-    return run_command(args, parser)
+    return run_command(args, parser, on_event=on_event)
 
 
-def run_command(args, parser):
+def run_command(args, parser, on_event=None):
     try:
-        files = collect_files(args.files)
+        files = collect_files(args.files, recursive=not args.no_recursive)
     except OSError as exc:
         parser.error(str(exc))
     cancel_requested = args.cancel_file.exists if args.cancel_file is not None else None
-    renamer = Renamer(args.apply, args.keep_duplicates, not args.no_transliterate, cancel_requested, quarantine_invalid=args.quarantine_invalid)
+    renamer = Renamer(args.apply, args.keep_duplicates, not args.no_transliterate, cancel_requested,
+                      quarantine_invalid=args.quarantine_invalid, on_event=on_event)
     print('APPLY' if args.apply else 'PREVIEW: no files will be changed. Use --apply to apply.')
     renamer.process(files)
     if args.normalize_internal and not renamer.should_cancel():
         normalized = normalize_retained_names(renamer)
         print(f'{normalized} fonts with internal name changes.')
     print(f'{renamer.changed} changes, {renamer.duplicates} byte-identical duplicates, {renamer.errors} errors.')
+    renamer.emit({'type': 'summary', 'changes': renamer.changed, 'duplicates': renamer.duplicates,
+                  'quarantined': renamer.quarantined, 'errors': renamer.errors})
     if renamer.cancelled:
         print('CANCELLED: stopped between fonts; completed changes remain.')
         return 130

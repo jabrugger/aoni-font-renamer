@@ -55,6 +55,7 @@ You can also invoke the installed entry point `aoni-font-renamer` directly.
 | `--no-transliterate` | Use only the original internal name. |
 | `--normalize-internal` | Also clean internal display names; `--apply` creates backups in a sibling `BAK` subfolder. |
 | `--quarantine-invalid` | Move zero-byte files and files with unrecognized font signatures to sibling `DESCARTADOS` folders (preview unless `--apply`). |
+| `--no-recursive` | Process only files directly inside the supplied folders without descending into subfolders. |
 | `--log [PATH]` | Append all output to a UTF-8 log and keep console output. Without `PATH`, uses `aoni_font_renamer[YYYY-MM-DD].log` in the current folder. |
 
 ### Logging
@@ -124,7 +125,7 @@ set QT_QPA_PLATFORM=offscreen
 python -m unittest discover -v
 ```
 
-All 124 tests (91 engine, 33 GUI) generate their own disposable fonts; no user font collection is included in the repository.
+All 126 tests (93 engine, 33 GUI) generate their own disposable fonts; no user font collection is included in the repository.
 
 ## License
 

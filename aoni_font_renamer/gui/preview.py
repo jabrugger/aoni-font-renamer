@@ -89,7 +89,7 @@ class PreviewFilter(QSortFilterProxyModel):
 class PreviewWidget(QWidget):
     def __init__(self,parent=None):
         super().__init__(parent)
-        self.language='es'; self.rows=[]; self.lookup={}; self.block=[]; self.applying=False; self.has_completed_run=False
+        self.language='es'; self.rows=[]; self.lookup={}; self.block=[]; self.applying=False; self.has_completed_run=False; self.structured_mode=False
         layout=QVBoxLayout(self)
         self.summary=QLabel(); self.summary.setWordWrap(True); layout.addWidget(self.summary)
         controls=QHBoxLayout(); self.search=QLineEdit(); self.action=QComboBox(); self.status_filter=QComboBox()
@@ -148,7 +148,7 @@ class PreviewWidget(QWidget):
         self.hint.setText(text['hint']); self.refresh(); self.show_detail(self.selected_index())
 
     def reset(self):
-        self.rows=[]; self.lookup={}; self.block=[]; self.applying=False; self.has_completed_run=False; self.details.clear(); self.refresh()
+        self.rows=[]; self.lookup={}; self.block=[]; self.applying=False; self.has_completed_run=False; self.structured_mode=False; self.details.clear(); self.refresh()
 
     def stale(self): self.hint.setText(TEXT[self.language]['stale'])
 
@@ -182,19 +182,50 @@ class PreviewWidget(QWidget):
 
     def consume(self,text):
         for line in text.splitlines():
-            header=line in ('RENAME:','INTERNAL:','DUPLICATE:','EXTRACT:','DISCARD:') or line.startswith(('ERROR (','WARNING ('))
-            boundary=bool(re.match(r'\d+ changes,|\d+ fonts with internal|=== |EXIT STATUS:|PREVIEW:|APPLY$|LOG:|PHASE:',line))
             if line.startswith('GUI_EVENT: '):
                 self.flush()
                 try: self.apply_event(json.loads(line[11:]))
                 except (ValueError,KeyError): pass
                 continue
+            if self.structured_mode:
+                continue
+            header=line in ('RENAME:','INTERNAL:','DUPLICATE:','EXTRACT:','DISCARD:') or line.startswith(('ERROR (','WARNING ('))
+            boundary=bool(re.match(r'\d+ changes,|\d+ fonts with internal|=== |EXIT STATUS:|PREVIEW:|APPLY$|LOG:|PHASE:',line))
             if header or boundary: self.flush()
             if header: self.block=[line]
             elif self.block and not boundary: self.block.append(line)
         self.refresh()
 
     def finish(self): self.has_completed_run=True; self.flush(); self.refresh()
+
+    def _record_operation(self, action, folder, current, new, detail):
+        key=(folder.casefold(),current.casefold())
+        index=self.lookup.get(key)
+        if index is None:
+            index=len(self.rows); self.rows.append({'actions':[],'current':current,'new':new,'folder':folder,'blocks':[],'status':'pending' if self.applying else 'preview','results':{}})
+        row=self.rows[index]
+        if action not in row['actions']: row['actions'].append(action)
+        if action=='error': row['status']='error'
+        elif action=='warning' and row['status']=='preview': row['status']='warning'
+        if action in {'rename', 'discard'}: row['new']=new
+        if action=='extract':
+            targets=row.setdefault('extracted',[])
+            if new not in targets: targets.append(new)
+            row['new']='; '.join(targets)
+        row['blocks'].append(detail[:12000])
+        self.lookup[key]=index
+        if new and action!='extract': self.lookup[(folder.casefold(),new.casefold())]=index
+
+    def apply_operation(self, event):
+        self.structured_mode = True
+        self.block = []
+        self._record_operation(
+            event['action'],
+            event.get('folder', ''),
+            event.get('current', ''),
+            event.get('new', ''),
+            event.get('detail', ''),
+        )
 
     def flush(self):
         if not self.block: return
@@ -213,22 +244,7 @@ class PreviewWidget(QWidget):
             else: current=header
         new=unquote(fields.get('NEW',current))
         if action=='duplicate': new=''; fields['KEEP']=fields.get('KEEP','')
-        key=(folder.casefold(),current.casefold())
-        index=self.lookup.get(key)
-        if index is None:
-            index=len(self.rows); self.rows.append({'actions':[],'current':current,'new':new,'folder':folder,'blocks':[],'status':'pending' if self.applying else 'preview','results':{}})
-        row=self.rows[index]
-        if action not in row['actions']: row['actions'].append(action)
-        if action=='error': row['status']='error'
-        elif action=='warning' and row['status']=='preview': row['status']='warning'
-        if action in {'rename', 'discard'}: row['new']=new
-        if action=='extract':
-            targets=row.setdefault('extracted',[])
-            if new not in targets: targets.append(new)
-            row['new']='; '.join(targets)
-        row['blocks'].append('\n'.join(lines)[:12000])
-        self.lookup[key]=index
-        if new and action!='extract': self.lookup[(folder.casefold(),new.casefold())]=index
+        self._record_operation(action, folder, current, new, '\n'.join(lines))
 
     def status_text(self,row):
         status=row.get('status','preview')
@@ -244,7 +260,11 @@ class PreviewWidget(QWidget):
         self.refresh()
 
     def apply_event(self,event):
-        if event.get('type') == 'progress' or 'path' not in event:
+        event_type = event.get('type')
+        if event_type == 'op':
+            self.apply_operation(event)
+            return
+        if event_type in ('progress', 'summary') or 'path' not in event:
             return
         path=Path(event['path']); key=(str(path.parent).casefold(),path.name.casefold())
         index=self.lookup.get(key)

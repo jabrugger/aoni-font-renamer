@@ -31,7 +31,7 @@ def main():
     args = parser.parse_args()
     names = ['fonttools', 'faust-cchardet', 'anyascii', 'Brotli']
     if args.gui:
-        names += ['PySide6', 'PySide6_Essentials', 'PySide6_Addons', 'shiboken6', 'pyinstaller']
+        names += ['PySide6', 'PySide6_Essentials', 'shiboken6', 'pyinstaller']
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         rows = list(pool.map(inspect_package, names))
     check = subprocess.run([sys.executable, '-m', 'pip', 'check'], capture_output=True, text=True)

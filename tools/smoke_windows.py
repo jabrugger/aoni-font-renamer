@@ -63,8 +63,8 @@ def main():
             cwd=folder, capture_output=True, encoding='utf-8', check=True, timeout=60)
         assert 'Test Regular.ttf' in applied.stdout, applied.stdout
         events = [json.loads(line[11:]) for line in applied.stdout.splitlines() if line.startswith('GUI_EVENT: ')]
-        assert any(e['phase'] == 'file' and e['status'] == 'done' for e in events), events
-        assert any(e['phase'] == 'internal' and e['status'] == 'done' for e in events), events
+        assert any(e.get('phase') == 'file' and e.get('status') == 'done' for e in events), events
+        assert any(e.get('phase') == 'internal' and e.get('status') == 'done' for e in events), events
         assert len(list(folder.glob('*.ttf'))) == 1
         assert not list((folder/'BAK').glob('*.log'))
         assert (nested/'nested.ttf').is_file()

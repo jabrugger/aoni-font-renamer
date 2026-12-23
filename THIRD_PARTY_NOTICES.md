@@ -4,7 +4,7 @@ Aoni Font Renamer is MIT-licensed. Its font-renaming engine originated from MIT-
 
 The Windows portable distribution also includes:
 
-- **PySide6, Qt and Shiboken**: upstream LGPL/GPL/commercial licensing as specified in their accompanying notices. This distribution uses the applicable open-source LGPL terms and keeps Qt shared libraries dynamically linked and replaceable. Source and licensing: https://code.qt.io/cgit/pyside/pyside-setup.git/ and https://www.qt.io/licensing/open-source-lgpl-obligations
+- **PySide6, Qt Essentials and Shiboken**: upstream LGPL/GPL/commercial licensing as specified in their accompanying notices. This distribution uses the applicable open-source LGPL terms and keeps Qt shared libraries dynamically linked and replaceable. Unused Qt Addons, PDF, WebEngine, QML, Quick, Multimedia and 3D modules are excluded from the portable Windows package via PyInstaller. Source and licensing: https://code.qt.io/cgit/pyside/pyside-setup.git/ and https://www.qt.io/licensing/open-source-lgpl-obligations
 - **fontTools**: upstream MIT license. Source: https://github.com/fonttools/fonttools
 - **AnyAscii**: upstream ISC license. Source: https://github.com/anyascii/anyascii
 - **faust-cchardet**: upstream notices, including the Mozilla charset detector components. Source: https://github.com/faust-streaming/cChardet

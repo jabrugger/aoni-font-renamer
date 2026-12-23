@@ -119,7 +119,10 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(original_path.read_bytes(), original)
         self.assertEqual(len(list(self.folder.glob('*.ttf'))), 2)
         self.assertIn('RENAME:', self.window.output.toPlainText())
+        self.assertTrue(self.window.preview_view.structured_mode)
+        self.assertEqual(len(self.window.preview_view.rows), 2)
         self.assertTrue(self.window.last_log.exists())
+        self.assertNotIn('GUI_EVENT:', self.window.last_log.read_text(encoding='utf-8'))
         self.run_window(True)
         self.assertEqual(self.window.result, 0)
         self.assertEqual(len(list(self.folder.glob('*.ttf'))), 1)
@@ -139,7 +142,9 @@ class GuiTests(unittest.TestCase):
         self.window.runner = object()
         self.window._cancel()
         self.assertTrue(self.window.cancel_file.is_file())
-        self.assertFalse(self.window.cancel_button.isEnabled())
+        self.assertFalse(self.window.preview_button.isEnabled())
+        self.assertFalse(self.window.apply_button.isEnabled())
+        self.assertFalse(hasattr(self.window, 'cancel_button'))
         self.window.runner = None
         self.window.cancel_file = None
 
@@ -314,8 +319,7 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(view.rows[0]['status'],'pending')
         view.finish_apply()
         self.assertEqual(view.rows[0]['status'],'not_processed')
-        self.assertEqual(self.window.cancel_button.text(),'Detener proceso')
-        self.assertIn('no deshace',self.window.cancel_button.toolTip())
+        self.assertFalse(hasattr(self.window,'cancel_button'))
 
     def test_active_action_button_becomes_stop(self):
         self.window.add_folder_path(str(self.folder))
@@ -324,6 +328,7 @@ class GuiTests(unittest.TestCase):
         self.window.running_apply=False
         self.window._refresh_controls()
         self.assertEqual(self.window.preview_button.text(),'Detener')
+        self.assertIn('no deshace',self.window.preview_button.toolTip())
         self.assertTrue(self.window.preview_button.isEnabled())
         self.assertFalse(self.window.apply_button.isEnabled())
         self.window.preview_button.click()
@@ -342,7 +347,7 @@ class GuiTests(unittest.TestCase):
         self.window._refresh_controls()
         self.assertEqual(self.window.preview_button.text(),'Vista previa')
         self.assertFalse(self.window.preview_button.icon().isNull())
-        self.assertTrue(self.window.cancel_button.isHidden())
+        self.assertFalse(hasattr(self.window,'cancel_button'))
 
     def test_collection_member_statuses_are_independent(self):
         view=self.window.preview_view

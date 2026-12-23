@@ -7,7 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import QLocale, QSettings, Qt, QUrl, QTranslator, QLibraryInfo
 from PySide6.QtGui import QDesktopServices, QFont, QIcon
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog,
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QPlainTextEdit, QProgressBar, QTabWidget, QStyle, QPushButton, QSplitter, QVBoxLayout, QWidget)
 
 from .. import __version__
@@ -96,9 +96,7 @@ QFrame#panel QWidget { background:transparent; }
 QLabel#title { font-size:30px; font-weight:650; }
 QLabel#section { font-size:16px; font-weight:600; }
 QLabel#muted { color:#a2acba; font-size:12px; }
-QListWidget, QPlainTextEdit, QLineEdit { background:#171c23; border:1px solid #394350; border-radius:6px; padding:9px; }
-QListWidget::item { padding:10px; border-bottom:1px solid #2b333f; }
-QListWidget::item:selected { background:#394758; }
+QPlainTextEdit, QLineEdit { background:#171c23; border:1px solid #394350; border-radius:6px; padding:9px; }
 QPushButton { background:#303a47; border:1px solid #465263; padding:9px 16px; border-radius:6px; }
 QPushButton:hover { background:#3c4858; }
 QPushButton:disabled { color:#78828f; background:#252d38; border-color:#323b48; }
@@ -145,6 +143,7 @@ class MainWindow(QMainWindow):
         if not hasattr(app, '_aoni_font_renamer_translator'):
             app._aoni_font_renamer_translator = QTranslator(app)
         self.qt_translator = app._aoni_font_renamer_translator
+        self.selected_folder = None
         self.runner = None
         self.cancel_temp = None
         self.cancel_file = None
@@ -166,7 +165,7 @@ class MainWindow(QMainWindow):
         if persist:
             for folder in self.settings.value('folders', [], type=list):
                 if Path(folder).is_dir():
-                    self.folders.addItem(folder)
+                    self.selected_folder = Path(folder)
                     break
             self.recursive.setChecked(self.settings.value('recursive', True, type=bool))
             for key, checkbox in self.checkboxes.items():
@@ -226,8 +225,6 @@ class MainWindow(QMainWindow):
         self.language_picker.currentIndexChanged.connect(self._change_language)
         header.addWidget(self.language_picker)
         layout.addLayout(header)
-        self.folders = QListWidget()
-        self.folders.hide()  # Retained as the validated selection store, never displayed.
         folder_row = QHBoxLayout()
         folder_row.addWidget(self._label('folders',False))
         self.folder_line = QLineEdit()
@@ -235,8 +232,6 @@ class MainWindow(QMainWindow):
         folder_row.addWidget(self.folder_line,1)
         self.add_button = self._button('add',self._add_folder)
         folder_row.addWidget(self.add_button)
-        self.remove_button = self._button('remove',self._remove_folders)
-        self.remove_button.hide()
         self.recursive = QCheckBox()
         self.recursive.setCursor(Qt.CursorShape.PointingHandCursor)
         self.recursive.setChecked(True)
@@ -316,11 +311,9 @@ class MainWindow(QMainWindow):
         self.open_log_button = self._button('open_log', self._open_log)
         actions.addWidget(self.open_log_button)
         actions.addStretch()
-        self.cancel_button = self._button('cancel', self._cancel)
         self.preview_button = self._button('preview', self._preview_action)
         self.apply_button = self._button('apply', self._confirm_apply)
         self.apply_button.setObjectName('primary')
-        self.cancel_button.hide()
         for button in (self.preview_button, self.apply_button):
             actions.addWidget(button)
         layout.addLayout(actions)
@@ -349,7 +342,6 @@ class MainWindow(QMainWindow):
         self.checkboxes['transliterate'].setToolTip(self.t('transliterate_help'))
         self.clear_button.setToolTip(self.t('clear_tip'))
         self.skip_preview.setToolTip(self.t('skip_preview_tip'))
-        self.cancel_button.setToolTip('Detiene entre archivos. Conserva los cambios ya realizados; no deshace operaciones.' if self.language=='es' else 'Stops between files. Completed changes remain; operations are not undone.')
         for widget, key in self.labels:
             widget.setText(self.t(key))
         for button, key in self.buttons:
@@ -370,7 +362,7 @@ class MainWindow(QMainWindow):
         self._refresh_controls()
 
     def folder_paths(self):
-        return [self.folders.item(i).text() for i in range(self.folders.count())]
+        return [str(self.selected_folder)] if self.selected_folder is not None else []
 
     def options(self):
         return Options(self.checkboxes['normalize'].isChecked(), self.checkboxes['dedup'].isChecked(),
@@ -399,8 +391,9 @@ class MainWindow(QMainWindow):
             return
         busy = self._busy()
         stopping = bool(self.cancel_file and self.cancel_file.exists())
-        self.preview_button.setEnabled((not busy and self.folders.count()>0) or (busy and not self.running_apply and not stopping))
-        self.apply_button.setEnabled((not busy and self.folders.count()>0 and
+        has_folder = self.selected_folder is not None
+        self.preview_button.setEnabled((not busy and has_folder) or (busy and not self.running_apply and not stopping))
+        self.apply_button.setEnabled((not busy and has_folder and
             (self.skip_preview.isChecked() or self.preview_signature == self.signature())) or
             (busy and self.running_apply and not stopping))
         stop_tip='Detiene entre archivos. Conserva los cambios ya realizados; no deshace operaciones.' if self.language=='es' else 'Stops between files. Completed changes remain; operations are not undone.'
@@ -408,10 +401,7 @@ class MainWindow(QMainWindow):
             button.setText(('Detener' if self.language=='es' else 'Stop') if active else self.t(key))
             button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaStop if active else QStyle.StandardPixmap.SP_MediaPlay))
             button.setToolTip(stop_tip if active else self.t(key))
-        self.cancel_button.setEnabled(busy and not (self.cancel_file and self.cancel_file.exists()))
         self.add_button.setEnabled(not busy)
-        self.remove_button.setEnabled(not busy and bool(self.folders.selectedItems()))
-        self.folders.setEnabled(not busy)
         self.recursive.setEnabled(not busy)
         self.skip_preview.setEnabled(not busy)
         for checkbox in self.checkboxes.values():
@@ -432,19 +422,13 @@ class MainWindow(QMainWindow):
         except ValueError as exc:
             QMessageBox.warning(self, self.t('invalid'), str(exc))
             return
-        self.folders.clear()
-        self.folders.addItems([str(p) for p in paths])
+        self.selected_folder = paths[0]
         self._invalidate_preview()
 
     def _add_folder(self):
         folder = QFileDialog.getExistingDirectory(self, self.t('select_folder'))
         if folder:
             self.add_folder_path(folder)
-
-    def _remove_folders(self):
-        for item in self.folders.selectedItems():
-            self.folders.takeItem(self.folders.row(item))
-        self._invalidate_preview()
 
     def _browse_log(self):
         name = QFileDialog.getExistingDirectory(self, self.t('choose_log'), self.log_path.text() or str(default_log_directory()))
@@ -530,6 +514,7 @@ class MainWindow(QMainWindow):
 
     def _append_output(self, text):
         self.preview_view.consume(text)
+        summary_from_event = False
         for line in text.splitlines():
             if line.startswith('GUI_EVENT: '):
                 try:
@@ -538,6 +523,9 @@ class MainWindow(QMainWindow):
                     continue
                 if payload.get('type') == 'progress':
                     self._update_progress(payload)
+                elif payload.get('type') == 'summary':
+                    self.summary = {'changes': payload['changes'], 'duplicates': payload['duplicates'], 'errors': payload['errors']}
+                    summary_from_event = True
             elif line.startswith('LOG: '):
                 self.last_log = Path(line[5:])
         scrollbar = self.output.verticalScrollBar()
@@ -547,8 +535,9 @@ class MainWindow(QMainWindow):
             self.output.appendPlainText(visible)
         if at_bottom:
             scrollbar.setValue(scrollbar.maximum())
-        for match in re.finditer(r'(\d+) changes, (\d+) byte-identical duplicates, (\d+) errors\.', text):
-            self.summary = {'changes':match[1], 'duplicates':match[2], 'errors':match[3]}
+        if not summary_from_event:
+            for match in re.finditer(r'(\d+) changes, (\d+) byte-identical duplicates, (\d+) errors\.', text):
+                self.summary = {'changes':match[1], 'duplicates':match[2], 'errors':match[3]}
 
     def _update_progress(self, payload):
         total = int(payload.get('total', 0))
@@ -653,7 +642,7 @@ def main():
         import json
         from PySide6.QtCore import QTimer
         folder, report = Path(sys.argv[2]), Path(sys.argv[3])
-        window.folders.addItem(str(folder))
+        window.add_folder_path(str(folder))
         def start():
             window.start_run(False)
             def finish():

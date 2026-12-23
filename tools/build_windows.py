@@ -32,9 +32,21 @@ def main():
     translation = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath))/'qtbase_es.qm'
     if not translation.is_file():
         raise RuntimeError('Missing Spanish Qt translations')
+    excludes = [
+        'PySide6.QtWebEngineCore', 'PySide6.QtWebEngineWidgets', 'PySide6.QtWebEngineQuick',
+        'PySide6.QtPdf', 'PySide6.QtPdfWidgets',
+        'PySide6.QtQml', 'PySide6.QtQuick', 'PySide6.QtQuickWidgets',
+        'PySide6.Qt3DCore', 'PySide6.Qt3DRender',
+        'PySide6.QtMultimedia', 'PySide6.QtMultimediaWidgets',
+        'PySide6.QtNetwork', 'PySide6.QtSql', 'PySide6.QtTest',
+        'PySide6.QtDBus', 'PySide6.QtPrintSupport', 'PySide6.QtXml',
+        'PySide6.QtOpenGL', 'PySide6.QtOpenGLWidgets',
+    ]
+    exclude_args = [arg for mod in excludes for arg in ('--exclude-module', mod)]
     build('AoniFontRenamer', 'launch_gui.py', ['--windowed', '--copy-metadata', 'aoni-font-renamer',
           '--add-data', str(translation)+';translations',
-          '--icon', str(ROOT/'assets'/'aoni-font-renamer.ico'), '--add-data', str(ROOT/'assets')+';assets'])
+          '--icon', str(ROOT/'assets'/'aoni-font-renamer.ico'), '--add-data', str(ROOT/'assets')+';assets',
+          *exclude_args])
     build('AoniFontRenamerWorker', 'launch_worker.py', ['--console', '--collect-data', 'anyascii',
           '--collect-submodules', 'fontTools.ttLib.tables', '--hidden-import', 'fontTools.cffLib', '--hidden-import', 'brotli'])
     app = DIST/'AoniFontRenamer'
@@ -48,7 +60,7 @@ def main():
     notices.mkdir(exist_ok=True)
     shutil.copytree(ROOT/'third_party_licenses', notices/'upstream', dirs_exist_ok=True)
     inventory = {}
-    for name in ('PySide6', 'PySide6_Essentials', 'PySide6_Addons', 'shiboken6',
+    for name in ('PySide6', 'PySide6_Essentials', 'shiboken6',
                  'aoni-font-renamer', 'fonttools', 'anyascii', 'faust-cchardet', 'Brotli', 'pyinstaller'):
         dist = importlib.metadata.distribution(name)
         inventory[name] = {'version':dist.version, 'license':dist.metadata.get('License-Expression', dist.metadata.get('License', 'See included license texts'))}

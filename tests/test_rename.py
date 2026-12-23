@@ -1252,6 +1252,36 @@ class RenameTests(unittest.TestCase):
         with patch.object(Path, 'read_bytes', side_effect=AssertionError('should not read full valid font')):
             self.assertFalse(engine.discard_nonfont(source))
 
+    def test_no_recursive_skips_subfolders(self):
+        root_font = self.folder / 'root.ttf'
+        child = self.folder / 'sub'
+        child.mkdir()
+        child_font = child / 'nested.ttf'
+        make_font(root_font, 'Root Font')
+        make_font(child_font, 'Nested Font')
+        self.assertEqual(collect_files([self.folder], recursive=False), [root_font.resolve()])
+        self.assertEqual(len(collect_files([self.folder], recursive=True)), 2)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main([str(self.folder), '--no-recursive']), 0)
+        self.assertIn('root.ttf', output.getvalue())
+        self.assertNotIn('nested.ttf', output.getvalue())
+
+    def test_gui_events_emit_structured_json_and_stay_out_of_log(self):
+        import json
+        source = self.folder / 'source.ttf'
+        make_font(source, ' Test ')
+        logfile = self.folder / 'events.log'
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            self.assertEqual(main([str(source), '--normalize-internal', '--gui-events', '--log', str(logfile)]), 0)
+        events = [json.loads(line[11:]) for line in stdout.getvalue().splitlines() if line.startswith('GUI_EVENT: ')]
+        types = {event.get('type') for event in events}
+        self.assertTrue({'progress', 'op', 'summary'}.issubset(types), types)
+        self.assertTrue(any(e.get('type') == 'op' and e.get('action') == 'rename' for e in events), events)
+        self.assertTrue(any(e.get('type') == 'op' and e.get('action') == 'internal' for e in events), events)
+        self.assertNotIn('GUI_EVENT:', logfile.read_text(encoding='utf-8'))
+
 
 if __name__ == '__main__':
     unittest.main()
