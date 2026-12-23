@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog,
     QPlainTextEdit, QProgressBar, QTabWidget, QStyle, QPushButton, QSplitter, QVBoxLayout, QWidget)
 
 from .. import __version__
-from .model import Options, build_arguments, unique_folders, worker_command, default_log_directory
+from .model import Options, build_arguments, unique_folders, worker_command, default_log_directory, default_manifest_path
 from .runner import EngineRunner
 from .preview import PreviewWidget
 
@@ -50,6 +50,13 @@ TEXT = {
   'progress_apply_file':'Aplicando {current}/{total}',
   'progress_preview_internal':'Revisando nombres internos {current}/{total}',
   'progress_apply_internal':'Normalizando nombres internos {current}/{total}',
+  'undo':'Deshacer último',
+  'undo_tip':'Revierte renombres, cambios internos, descartados y duplicados restaurables de la última ejecución aplicada usando verificación SHA-256.',
+  'undo_title':'Confirmar deshacer',
+  'undo_confirm':'¿Deshacer la última ejecución aplicada?\n\nSolo se revertirán archivos cuya huella SHA-256 coincida exactamente; nunca se sobrescribirán archivos nuevos ni modificados.',
+  'undoing':'Deshaciendo última ejecución…',
+  'undo_done':'Reversión completada.',
+  'undo_issues':'Reversión terminada con advertencias. Revisá Actividad.',
  },
  'en': {
   'subtitle':'Bring order to your font collection.', 'folders':'Folder',
@@ -85,6 +92,13 @@ TEXT = {
   'progress_apply_file':'Applying {current}/{total}',
   'progress_preview_internal':'Checking internal names {current}/{total}',
   'progress_apply_internal':'Normalizing internal names {current}/{total}',
+  'undo':'Undo last',
+  'undo_tip':'Reverts renames, internal edits, discarded files and restorable duplicates from the last applied run using SHA-256 verification.',
+  'undo_title':'Confirm undo',
+  'undo_confirm':'Undo the last applied run?\n\nOnly files matching their recorded SHA-256 digest will be reverted; new or modified files are never overwritten.',
+  'undoing':'Undoing last run…',
+  'undo_done':'Undo completed.',
+  'undo_issues':'Undo finished with warnings. Review Activity.',
  }
 }
 
@@ -148,8 +162,11 @@ class MainWindow(QMainWindow):
         self.cancel_temp = None
         self.cancel_file = None
         self.last_log = None
+        self.last_manifest = None
+        self.pending_manifest = None
         self.preview_signature = None
         self.running_apply = False
+        self.running_undo = False
         self.close_pending = False
         self.result = None
         self.setWindowTitle('Aoni Font Renamer')
@@ -309,7 +326,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.status)
         actions = QHBoxLayout()
         self.open_log_button = self._button('open_log', self._open_log)
+        self.undo_button = self._button('undo', self._confirm_undo)
         actions.addWidget(self.open_log_button)
+        actions.addWidget(self.undo_button)
         actions.addStretch()
         self.preview_button = self._button('preview', self._preview_action)
         self.apply_button = self._button('apply', self._confirm_apply)
@@ -342,6 +361,7 @@ class MainWindow(QMainWindow):
         self.checkboxes['transliterate'].setToolTip(self.t('transliterate_help'))
         self.clear_button.setToolTip(self.t('clear_tip'))
         self.skip_preview.setToolTip(self.t('skip_preview_tip'))
+        self.undo_button.setToolTip(self.t('undo_tip'))
         for widget, key in self.labels:
             widget.setText(self.t(key))
         for button, key in self.buttons:
@@ -410,6 +430,7 @@ class MainWindow(QMainWindow):
         self.log_path.setEnabled(not busy and save_log)
         self.log_browse.setEnabled(not busy and save_log)
         self.open_log_button.setEnabled(self.last_log is not None and self.last_log.is_file())
+        self.undo_button.setEnabled(not busy and self.last_manifest is not None and self.last_manifest.is_file())
         self.clear_button.setEnabled(True)
 
     def _set_status(self, key):
@@ -452,14 +473,48 @@ class MainWindow(QMainWindow):
                 QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
             self.start_run(True)
 
+    def _confirm_undo(self):
+        if self._busy() or self.last_manifest is None or not self.last_manifest.is_file():
+            return
+        if QMessageBox.question(self, self.t('undo_title'), self.t('undo_confirm'),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            self.start_undo()
+
+    def start_undo(self):
+        if self._busy() or self.last_manifest is None or not self.last_manifest.is_file():
+            return
+        try:
+            command = worker_command() + ['--undo', str(self.last_manifest), '--apply']
+        except Exception as exc:
+            QMessageBox.warning(self, self.t('invalid'), str(exc))
+            return
+        self.cancel_temp = None
+        self.cancel_file = None
+        self.running_apply = False
+        self.running_undo = True
+        self.result = None
+        self.preview_signature = None
+        self.output.clear()
+        self.view_stack.setCurrentIndex(0)
+        self.progress.setRange(0, 0)
+        self._set_status('undoing')
+        self.runner = EngineRunner(command, self.last_manifest.parent, self)
+        self.runner.output.connect(self._append_output)
+        self.runner.completed.connect(self._store_result)
+        self.runner.finished.connect(self._finished)
+        self._refresh_controls()
+        self.runner.start()
+
     def start_run(self, apply=False):
         if self._busy() or (apply and not self.skip_preview.isChecked() and self.preview_signature != self.signature()):
             return
         had_preview = self.preview_signature == self.signature()
         temp = tempfile.TemporaryDirectory(prefix='aoni-font-renamer-')
         cancel_file = Path(temp.name) / 'cancel.flag'
+        manifest_file = default_manifest_path(self.options().log_directory) if apply else None
         try:
-            args, log = build_arguments(self.folder_paths(), self.options(), apply, cancel_file)
+            args, log = build_arguments(self.folder_paths(), self.options(), apply, cancel_file, manifest_file=manifest_file)
             command = worker_command() + args + ['--gui-events']
         except Exception as exc:
             temp.cleanup()
@@ -467,8 +522,10 @@ class MainWindow(QMainWindow):
             return
         self.cancel_temp = temp
         self.cancel_file = cancel_file
+        self.pending_manifest = manifest_file
         self.last_log = log
         self.running_apply = apply
+        self.running_undo = False
         self.run_signature = self.signature()
         self.result = None
         self.preview_signature = None
@@ -562,8 +619,30 @@ class MainWindow(QMainWindow):
         self.result = code
 
     def _finished(self):
+        if self.running_undo:
+            runner = self.runner
+            self.runner = None
+            runner.deleteLater()
+            self.progress.setRange(0, 1)
+            self.progress.setValue(1)
+            code = self.result if self.result is not None else 2
+            if code == 0:
+                self.last_manifest = None
+                key = 'undo_done'
+            else:
+                key = 'undo_issues'
+            self.running_undo = False
+            self.view_stack.setCurrentIndex(0)
+            self._set_status(key)
+            self._refresh_controls()
+            if self.close_pending:
+                self.close()
+            return
         if self.running_apply:
             self.preview_view.finish_apply()
+            if self.pending_manifest is not None and self.pending_manifest.is_file():
+                self.last_manifest = self.pending_manifest
+            self.pending_manifest = None
         else:
             self.preview_view.finish()
             if self.preview_view.proxy.rowCount():
@@ -588,7 +667,8 @@ class MainWindow(QMainWindow):
         if hasattr(self, 'summary'):
             self.status.setText(self.status.text() + '  ' + self.t('summary').format(**self.summary))
             del self.summary
-        self.cancel_temp.cleanup()
+        if self.cancel_temp is not None:
+            self.cancel_temp.cleanup()
         self.cancel_temp = self.cancel_file = None
         self._refresh_controls()
         if self.close_pending:

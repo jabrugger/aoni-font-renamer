@@ -29,6 +29,11 @@ def default_log_directory():
     return base / 'logs'
 
 
+def default_manifest_path(log_directory=''):
+    base = Path(log_directory.strip()).expanduser().absolute() if log_directory.strip() else default_log_directory()
+    return base / 'manifests' / f'aoni_manifest_{datetime.now().strftime("%Y%m%d_%H%M%S_%f")}.json'
+
+
 def unique_folders(folders):
     result = []
     for value in folders:
@@ -43,7 +48,7 @@ def unique_folders(folders):
     return [p for p in result if not any(other != p and other in p.parents for other in result)]
 
 
-def build_arguments(folders, options, apply=False, cancel_file=None):
+def build_arguments(folders, options, apply=False, cancel_file=None, manifest_file=None):
     folders = unique_folders(folders)
     if not folders:
         raise ValueError('Select at least one folder')
@@ -72,6 +77,8 @@ def build_arguments(folders, options, apply=False, cancel_file=None):
         args.extend(['--log', str(log)])
     if cancel_file is not None:
         args.extend(['--cancel-file', str(cancel_file)])
+    if apply and manifest_file is not None:
+        args.extend(['--manifest', str(manifest_file)])
     return args, log
 
 

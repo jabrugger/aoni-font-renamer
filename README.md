@@ -56,6 +56,8 @@ You can also invoke the installed entry point `aoni-font-renamer` directly.
 | `--normalize-internal` | Also clean internal display names; `--apply` creates backups in a sibling `BAK` subfolder. |
 | `--quarantine-invalid` | Move zero-byte files and files with unrecognized font signatures to sibling `DESCARTADOS` folders (preview unless `--apply`). |
 | `--no-recursive` | Process only files directly inside the supplied folders without descending into subfolders. |
+| `--manifest PATH` | Write a JSON manifest of applied operations for SHA-256 verified rollback with `--undo`. |
+| `--undo PATH` | Revert operations recorded in a JSON manifest (preview unless `--apply`). |
 | `--log [PATH]` | Append all output to a UTF-8 log and keep console output. Without `PATH`, uses `aoni_font_renamer[YYYY-MM-DD].log` in the current folder. |
 
 ### Logging
@@ -80,7 +82,8 @@ Or build the portable Windows x64 package:
 The portable archive (`dist/AoniFontRenamer-<version>-windows-x64.zip`) bundles Python, Qt and the worker executable (`AoniFontRenamer/AoniFontRenamer.exe` and `worker/AoniFontRenamerWorker.exe`). Keep all extracted folders together. The application is not code-signed.
 
 - **Single folder selection** with **Include subfolders / Incluir subcarpetas** enabled by default (`BAK` and `DESCARTADOS` are excluded).
-- **Integrated preview and live results**: searchable, filterable table showing pending, processing, confirmed completion, unchanged, error and not-processed states. Internal edits report independently from file operations.
+- **Integrated preview and live results**: searchable, filterable table showing pending, processing, confirmed completion, unchanged, error and not-processed states. Internal edits report independently from file operations. Supports exporting the filtered view to **CSV / JSON**.
+- **Safe Undo**: applied runs save a JSON manifest beside logs; **Deshacer último / Undo last** reverts renames, internal edits, discarded files, extractions and restorable duplicates with SHA-256 verification and confirmation defaulting to **No**.
 - **Cooperative cancellation**: active Preview/Apply buttons turn into Stop and stop cleanly between font operations.
 - **Apply without preview / Aplicar sin vista previa**: unchecked on every startup; confirmation always defaults to **No**.
 - **Centralized logs**: stored in `logs/aoni_font_renamer[YYYY-MM-DD].log` beside the executable (or in `logs/` of the project directory when running from source). Configurable via **Logs…**. Screen buffer keeps the latest 3,000 lines; **Clear screen** never truncates log files.
@@ -125,7 +128,7 @@ set QT_QPA_PLATFORM=offscreen
 python -m unittest discover -v
 ```
 
-All 126 tests (93 engine, 33 GUI) generate their own disposable fonts; no user font collection is included in the repository.
+All 131 tests (96 engine, 35 GUI) generate their own disposable fonts; no user font collection is included in the repository.
 
 ## License
 

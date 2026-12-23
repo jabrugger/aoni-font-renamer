@@ -243,7 +243,7 @@ class RenameTests(unittest.TestCase):
         from aoni_font_renamer.rename import text_log
         logfile, console, errors = io.StringIO(), io.StringIO(), io.StringIO()
         stamp = '2026-10-05 15:23:04.123'
-        with contextlib.redirect_stdout(console), contextlib.redirect_stderr(errors), patch('aoni_font_renamer.rename.local_timestamp', return_value=stamp):
+        with contextlib.redirect_stdout(console), contextlib.redirect_stderr(errors), patch('aoni_font_renamer.logging_utils.local_timestamp', return_value=stamp):
             with text_log(logfile, ['--log']):
                 print('RENAME:\n  CURRENT: old.ttf\n  NEW: new.ttf')
                 print('WARNING: malformed name', file=__import__('sys').stderr)
@@ -261,7 +261,7 @@ class RenameTests(unittest.TestCase):
         from datetime import datetime
         from aoni_font_renamer.rename import local_timestamp
         local = datetime(2026, 10, 5, 9, 12, 34, 567000)
-        with patch('aoni_font_renamer.rename.datetime') as clock:
+        with patch('aoni_font_renamer.logging_utils.datetime') as clock:
             clock.now.return_value = local
             self.assertEqual(local_timestamp(), '2026-10-05 09:12:34.567')
             clock.now.assert_called_once_with()
@@ -989,8 +989,8 @@ class RenameTests(unittest.TestCase):
         target = self.folder / 'Test Regular.ttf'
         engine = Renamer(apply=True)
         original = engine.destination
-        def race(*args):
-            result = original(*args)
+        def race(*args, **kwargs):
+            result = original(*args, **kwargs)
             target.write_bytes(b'new occupant')
             return result
         with patch.object(engine, 'destination', side_effect=race):
@@ -1242,7 +1242,7 @@ class RenameTests(unittest.TestCase):
 
     def test_transliteration_empty_anyascii_falls_back_to_original(self):
         for replacement in ('', '???'):
-            with patch('aoni_font_renamer.rename.anyascii', return_value=replacement):
+            with patch('aoni_font_renamer.names.anyascii', return_value=replacement):
                 self.assertEqual(filename_stem('黑体', transliterate=True), '黑体')
 
     def test_discard_nonfont_reads_header_only_for_valid_font(self):
@@ -1281,6 +1281,102 @@ class RenameTests(unittest.TestCase):
         self.assertTrue(any(e.get('type') == 'op' and e.get('action') == 'rename' for e in events), events)
         self.assertTrue(any(e.get('type') == 'op' and e.get('action') == 'internal' for e in events), events)
         self.assertNotIn('GUI_EVENT:', logfile.read_text(encoding='utf-8'))
+
+    def test_mac_directory_allows_multiline_copyright(self):
+        source = self.folder / 'copyright.ttf'
+        make_font(source, 'Test')
+        values = ['Copyright Line 1\r\nLine 2', 'Test', 'Regular', 'Unique Test',
+                  'Test', 'Version 1.0', 'Test-Regular']
+        with TTFont(source, recalcTimestamp=False) as font:
+            font['name'].names = []
+            for name_id, value in enumerate(values):
+                font['name'].setName(value, name_id, 1, 0, 0)
+                font['name'].setName(value, name_id, 3, 1, 0x0409)
+            font.save(source)
+        data = bytearray(source.read_bytes())
+        with TTFont(source, lazy=True) as font:
+            offset = font.reader.tables['name'].offset
+        payload = b' trademark of H. Berthold AG. '
+        data[offset + 6:offset + 6 + len(payload)] = payload
+        source.write_bytes(data)
+        engine = self.run_renamer(apply=False)
+        self.assertEqual(normalize_retained_names(engine), 1)
+
+    def test_discard_nonfont_bounds_long_collision_filename(self):
+        long_stem = 'a' * 210
+        discarded = self.folder / 'DESCARTADOS'
+        discarded.mkdir()
+        existing_name = f"{'a' * 180}.woff"
+        (discarded / existing_name).write_bytes(b'old')
+        source = self.folder / f'{long_stem}.woff'
+        source.write_bytes(b'not a font')
+        engine = Renamer(apply=True, quarantine_invalid=True)
+        engine.process([source])
+        self.assertEqual(engine.errors, 0)
+        self.assertEqual(engine.quarantined, 1)
+        moved = [p for p in discarded.iterdir() if p.name != existing_name]
+        self.assertEqual(len(moved), 1)
+        self.assertLessEqual(len(moved[0].stem.encode('utf-16-le')) // 2, 180)
+        self.assertIn('(2)', moved[0].stem)
+        self.assertEqual(moved[0].read_bytes(), b'not a font')
+
+    def test_manifest_and_undo_reverses_operations_and_protects_modified_files(self):
+        from aoni_font_renamer.manifest import undo_manifest
+        # Prepare rename + internal edit, exact duplicate, discarded file, and TTC extraction.
+        original_font = self.folder / 'messy.ttf'
+        make_font(original_font, ' Clean Me ')
+        original_bytes = original_font.read_bytes()
+        original_dates = self.historic_dates(original_font)
+        dup_font = self.folder / 'dup_copy.ttf'
+        shutil.copy2(original_font, dup_font)
+        original_dates.restore(dup_font)
+        empty = self.folder / 'empty.woff'
+        empty.touch()
+        ttc = self.folder / 'pack.ttc'
+        m1 = self.folder / 'm1.ttf'
+        make_font(m1, 'Member One')
+        with TTFont(m1) as f1:
+            collection = TTCollection()
+            collection.fonts = [f1]
+            collection.save(ttc)
+        m1.unlink()
+        manifest = self.folder / 'run.json'
+        self.assertEqual(main([str(self.folder), '--apply', '--normalize-internal',
+                               '--quarantine-invalid', '--manifest', str(manifest)]), 0)
+        self.assertTrue(manifest.is_file())
+        self.assertFalse(original_font.exists())
+        self.assertFalse(dup_font.exists())
+        self.assertFalse(empty.exists())
+        self.assertTrue((self.folder / 'Clean Me.ttf').is_file())
+        self.assertTrue((self.folder / 'BAK' / 'Clean Me.ttf.original.bak').is_file())
+        self.assertTrue((self.folder / 'DESCARTADOS' / 'empty.woff').is_file())
+        self.assertTrue((self.folder / 'Member One.ttf').is_file())
+        # Preview undo leaves disk unchanged.
+        restored, errors = undo_manifest(manifest, apply=False)
+        self.assertEqual(errors, 0)
+        self.assertGreaterEqual(restored, 5)
+        self.assertFalse(original_font.exists())
+        # Apply undo restores everything and removes empty BAK / DESCARTADOS.
+        restored, errors = undo_manifest(manifest, apply=True)
+        self.assertEqual(errors, 0)
+        self.assertEqual(original_font.read_bytes(), original_bytes)
+        self.assertEqual(dup_font.read_bytes(), original_bytes)
+        self.assert_original_dates(original_font, original_dates)
+        self.assert_original_dates(dup_font, original_dates)
+        self.assertTrue(empty.is_file())
+        self.assertFalse((self.folder / 'Member One.ttf').exists())
+        self.assertFalse((self.folder / 'BAK').exists())
+        self.assertFalse((self.folder / 'DESCARTADOS').exists())
+        # Modifying a renamed file after apply causes undo to skip it safely.
+        solo = self.folder / 'solo.ttf'
+        make_font(solo, 'Solo Font')
+        manifest2 = self.folder / 'run2.json'
+        self.assertEqual(main([str(solo), '--apply', '--manifest', str(manifest2)]), 0)
+        renamed = self.folder / 'Solo Font.ttf'
+        renamed.write_bytes(renamed.read_bytes() + b'tampered')
+        self.assertEqual(main(['--undo', str(manifest2), '--apply']), 1)
+        self.assertFalse(solo.exists())
+        self.assertTrue(renamed.is_file())
 
 
 if __name__ == '__main__':

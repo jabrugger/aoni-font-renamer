@@ -1,12 +1,13 @@
 """Read-only presentation of engine output; filters never alter processing."""
 import ast
+import csv
 import json
 import re
 from pathlib import Path
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPixmap, QPainter, QPen
 from PySide6.QtCore import Qt, QAbstractTableModel, QSortFilterProxyModel, QModelIndex, QUrl
-from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QComboBox, QMenu, QTableView, QPlainTextEdit, QSplitter, QHeaderView)
+from PySide6.QtWidgets import (QApplication, QFileDialog, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
+    QComboBox, QMenu, QPushButton, QTableView, QPlainTextEdit, QSplitter, QHeaderView)
 
 TEXT = {
  'es': {'discard':'Mover a DESCARTADOS', 'rename':'Renombrar', 'internal':'Limpiar nombre interno', 'duplicate':'Eliminar duplicado',
@@ -17,6 +18,7 @@ TEXT = {
         'empty_clean':'Sin cambios pendientes: la carpeta ya está ordenada.',
         'open_folder':'Abrir carpeta', 'copy_path':'Copiar ruta',
         'open_bak':'Abrir carpeta BAK', 'open_discarded':'Abrir carpeta DESCARTADOS',
+        'export':'Exportar…', 'export_title':'Exportar resultados', 'export_filter':'CSV (*.csv);;JSON (*.json)',
         'hint':'Los filtros solo cambian la vista. Se aplicará el resultado completo de la vista previa.',
         'summary':'Archivos: {files} · Renombrados: {rename} · Cambios internos: {internal} · Duplicados: {duplicate} · Descartados: {discard} · Errores: {error} · Advertencias: {warning}',
         'stale':'Configuración modificada: generá una nueva vista previa antes de aplicar.'},
@@ -28,6 +30,7 @@ TEXT = {
         'empty_clean':'No changes needed: this folder is already in order.',
         'open_folder':'Open folder', 'copy_path':'Copy path',
         'open_bak':'Open BAK folder', 'open_discarded':'Open DESCARTADOS folder',
+        'export':'Export…', 'export_title':'Export results', 'export_filter':'CSV (*.csv);;JSON (*.json)',
         'hint':'Filters only change the view. Applying processes the complete preview result.',
         'summary':'{files} files · {rename} renamed · {internal} internal edits · {duplicate} duplicates · {discard} discarded · {error} errors · {warning} warnings',
         'stale':'Configuration changed: generate a new preview before applying.'}
@@ -92,8 +95,8 @@ class PreviewWidget(QWidget):
         self.language='es'; self.rows=[]; self.lookup={}; self.block=[]; self.applying=False; self.has_completed_run=False; self.structured_mode=False
         layout=QVBoxLayout(self)
         self.summary=QLabel(); self.summary.setWordWrap(True); layout.addWidget(self.summary)
-        controls=QHBoxLayout(); self.search=QLineEdit(); self.action=QComboBox(); self.status_filter=QComboBox()
-        controls.addWidget(self.search,1); controls.addWidget(self.action); controls.addWidget(self.status_filter); layout.addLayout(controls)
+        controls=QHBoxLayout(); self.search=QLineEdit(); self.action=QComboBox(); self.status_filter=QComboBox(); self.export_button=QPushButton()
+        controls.addWidget(self.search,1); controls.addWidget(self.action); controls.addWidget(self.status_filter); controls.addWidget(self.export_button); layout.addLayout(controls)
         self.model=PreviewModel(self); self.proxy=PreviewFilter(self); self.proxy.setSourceModel(self.model)
         self.table=QTableView(); self.table.setModel(self.proxy)
         self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
@@ -128,6 +131,7 @@ class PreviewWidget(QWidget):
         self.search.textChanged.connect(self.filter_changed)
         self.action.currentIndexChanged.connect(self.filter_changed)
         self.status_filter.currentIndexChanged.connect(self.filter_changed)
+        self.export_button.clicked.connect(self._export_results)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._show_context_menu)
         self.table.selectionModel().selectionChanged.connect(lambda *args:self.show_detail(self.selected_index()))
@@ -144,6 +148,7 @@ class PreviewWidget(QWidget):
             self.status_filter.addItem(self.status_text({'status':key}),key)
         self.status_filter.setCurrentIndex(max(0,self.status_filter.findData(selected_status))); self.status_filter.blockSignals(False)
         self.search.setPlaceholderText(text['search']); self.details.setPlaceholderText(text['detail'])
+        self.export_button.setText(text['export'])
         self.splitter.handle(1).setToolTip('Arrastrá para ajustar la altura de la lista y los detalles.' if language=='es' else 'Drag to resize the list and details.')
         self.hint.setText(text['hint']); self.refresh(); self.show_detail(self.selected_index())
 
@@ -171,14 +176,17 @@ class PreviewWidget(QWidget):
         preferred=source.row() if source.isValid() else None
         self.proxy.invalidate()
         self.select_visible(preferred)
+        self.export_button.setEnabled(self.proxy.rowCount() > 0)
 
     def refresh(self):
         source=self.proxy.mapToSource(self.selected_index())
         preferred=source.row() if source.isValid() and source.row()<len(self.rows) else None
         self.model.beginResetModel(); self.model.endResetModel()
         self.select_visible(preferred)
+        self.export_button.setEnabled(self.proxy.rowCount() > 0)
         counts={key:sum(key in r['actions'] for r in self.rows) for key in ['rename','internal','duplicate','discard','error','warning']}
         self.summary.setText(TEXT[self.language]['summary'].format(files=len(self.rows),**counts))
+        self.export_button.setEnabled(self.proxy.rowCount() > 0)
 
     def consume(self,text):
         for line in text.splitlines():
@@ -288,6 +296,60 @@ class PreviewWidget(QWidget):
         for row in self.rows:
             if row['status'] in ('processing','pending'): row['status']='not_processed'
         self.refresh()
+
+    def visible_rows(self):
+        rows = []
+        for proxy_row in range(self.proxy.rowCount()):
+            source = self.proxy.mapToSource(self.proxy.index(proxy_row, 0))
+            if source.isValid() and 0 <= source.row() < len(self.rows):
+                rows.append(self.rows[source.row()])
+        return rows
+
+    def export_csv(self, path):
+        with Path(path).open('w', encoding='utf-8-sig', newline='') as output:
+            writer = csv.writer(output)
+            writer.writerow(['status', 'actions', 'current', 'new', 'folder', 'details'])
+            for row in self.visible_rows():
+                writer.writerow([
+                    self.status_text(row),
+                    ', '.join(TEXT[self.language][a] for a in row['actions']),
+                    row['current'],
+                    row['new'],
+                    row['folder'],
+                    '\n\n'.join(row['blocks']),
+                ])
+
+    def export_json(self, path):
+        payload = []
+        for row in self.visible_rows():
+            payload.append({
+                'status': row.get('status', 'preview'),
+                'status_label': self.status_text(row),
+                'actions': list(row['actions']),
+                'current': row['current'],
+                'new': row['new'],
+                'folder': row['folder'],
+                'results': dict(row.get('results', {})),
+                'details': '\n\n'.join(row['blocks']),
+            })
+        Path(path).write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+
+    def _export_results(self):
+        if self.proxy.rowCount() == 0:
+            return
+        text = TEXT[self.language]
+        target, selected_filter = QFileDialog.getSaveFileName(self, text['export_title'], 'aoni_results.csv', text['export_filter'])
+        if not target:
+            return
+        path = Path(target)
+        if path.suffix.casefold() == '.json' or ('JSON' in selected_filter and not path.suffix):
+            if not path.suffix:
+                path = path.with_suffix('.json')
+            self.export_json(path)
+        else:
+            if not path.suffix:
+                path = path.with_suffix('.csv')
+            self.export_csv(path)
 
     def _open_directory(self, directory):
         if directory.is_dir():

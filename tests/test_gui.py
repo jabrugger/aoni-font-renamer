@@ -513,6 +513,61 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(self.window.folder_paths(), [str(self.folder)])
         self.window.runner = None
 
+    def test_export_csv_and_json_respects_filters(self):
+        import csv, json
+        view = self.window.preview_view
+        view.consume("RENAME:\n  CURRENT: 'a.ttf'\n  NEW: 'A.ttf'\n  FOLDER: C:\\Fonts\nERROR (kept): C:\\Fonts\\b.ttf: bad\n")
+        view.finish()
+        self.assertTrue(view.export_button.isEnabled())
+        view.status_filter.setCurrentIndex(view.status_filter.findData('error'))
+        csv_path = self.folder / 'results.csv'
+        json_path = self.folder / 'results.json'
+        view.export_csv(csv_path)
+        view.export_json(json_path)
+        with csv_path.open('r', encoding='utf-8-sig', newline='') as handle:
+            rows = list(csv.DictReader(handle))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['current'], 'b.ttf')
+        data = json.loads(json_path.read_text(encoding='utf-8'))
+        self.assertEqual(len(data), 1)
+        self.assertEqual(data[0]['current'], 'b.ttf')
+        self.assertEqual(data[0]['status'], 'error')
+
+    def test_apply_writes_manifest_and_undo_restores_files(self):
+        from fontTools.ttLib import TTFont
+        source = self.folder / 'messy.ttf'
+        make_font(source)
+        with TTFont(source, recalcTimestamp=False) as font:
+            for record in font['name'].names:
+                if record.nameID == 1:
+                    record.string = (' ' + record.toUnicode() + ' ').encode(record.getEncoding())
+            font.save(source)
+        original = source.read_bytes()
+        copy_path = self.folder / 'copy.ttf'
+        shutil.copy2(source, copy_path)
+        self.window.add_folder_path(str(self.folder))
+        self.assertFalse(self.window.undo_button.isEnabled())
+        self.run_window(False)
+        self.run_window(True)
+        self.assertEqual(self.window.result, 0)
+        self.assertIsNotNone(self.window.last_manifest)
+        self.assertTrue(self.window.last_manifest.is_file())
+        self.assertTrue(self.window.undo_button.isEnabled())
+        self.assertFalse(source.exists())
+        self.assertFalse(copy_path.exists())
+        self.window.start_undo()
+        loop = QEventLoop()
+        self.window.runner.finished.connect(loop.quit)
+        QTimer.singleShot(20000, loop.quit)
+        loop.exec()
+        self.app.processEvents()
+        self.assertFalse(self.window._busy())
+        self.assertEqual(self.window.result, 0)
+        self.assertEqual(source.read_bytes(), original)
+        self.assertEqual(copy_path.read_bytes(), original)
+        self.assertFalse(self.window.undo_button.isEnabled())
+        self.assertFalse((self.folder / 'BAK').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -7,6 +7,10 @@
 - Consolidated the former `font-rename-neo` engine and `font-rename-neo-gui` Windows interface into a single standalone project: **Aoni Font Renamer** (`aoni-font-renamer` / `aoni_font_renamer`), with a single version number and unified packaging, tests, documentation and CI.
 - Core CLI installation (`pip install .`) stays Qt-free; the portable Windows package excludes unused Qt Addons, PDF, WebEngine, QML, Quick, Multimedia and 3D modules via PyInstaller while keeping `PySide6` as the install dependency so Qt's Windows DLL loader initializes cleanly.
 - Moved `--no-recursive` and structured `--gui-events` (`progress`, `op`, `status`, `summary`) directly into the engine so `GUI_EVENT:` lines never enter `--log` files, removing all runtime monkey-patching from the worker and eliminating hidden legacy widgets from `app.py`.
+- Modularized the engine into focused submodules: `timestamps.py`, `logging_utils.py`, `names.py`, `normalize.py` and `manifest.py` (with re-exports in `rename.py`).
+- Added `--manifest PATH` and SHA-256 verified `--undo PATH` rollback (LIFO, no-overwrite, timestamp restoration and empty `BAK`/`DESCARTADOS` cleanup), wired to a **Deshacer último / Undo last** button in the GUI.
+- Added filtered **CSV / JSON export** (`Exportar… / Export…`) in the Results view.
+- Cached SHA-256 digests across deduplication, provenance and destination checks; allowed `\r`/`\n` in Copyright (`nameID 0`) during `recover_mac_directory`; bounded long collision filenames in `discard_nonfont`.
 - Updated executables (`AoniFontRenamer.exe`, `worker/AoniFontRenamerWorker.exe`), settings identity (`AoniFontRenamer`), default logs (`aoni_font_renamer[YYYY-MM-DD].log`) and `--version` output.
 
 ### Features
