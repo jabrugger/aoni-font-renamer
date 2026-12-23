@@ -1,0 +1,43 @@
+# Changelog
+
+## 0.5.0 (unreleased)
+
+### Standalone unification
+
+- Consolidated the former `font-rename-neo` engine and `font-rename-neo-gui` Windows interface into a single standalone project: **Aoni Font Renamer** (`aoni-font-renamer` / `aoni_font_renamer`), with a single version number and unified packaging, tests, documentation and CI.
+- Core CLI installation (`pip install .`) stays Qt-free; the desktop interface is installed with the `[gui]` extra and Windows packaging with `[build]`.
+- Updated executables (`AoniFontRenamer.exe`, `worker/AoniFontRenamerWorker.exe`), settings identity (`AoniFontRenamer`), default logs (`aoni_font_renamer[YYYY-MM-DD].log`) and `--version` output.
+
+### Features
+
+- Add WOFF and WOFF2 renaming, exact-byte deduplication and optional internal-name cleanup, preserving web format, metadata, private data, backups and original timestamps. Add `brotli` for WOFF2. Equivalent desktop and web files are kept; deduplication remains byte-for-byte only.
+- Add optional `--quarantine-invalid` / **Move non-font files / Mover archivos no válidos** to preview moving zero-byte files and unrecognized font signatures to sibling `DESCARTADOS` folders, preserving dates and avoiding overwrites while keeping recognizable damaged fonts.
+- Reconstruct identifiable damaged English Mac Roman name directories from matching Windows English fields when surviving records agree; recode text and preserve intact records.
+- Recover zero-only English Macintosh name records from coherent Windows English records of the same field, validating target encoding and PostScript restrictions.
+- Separate internal display-name cleanup from filename rules: preserve valid internal punctuation and replace forbidden filename characters with hyphens rather than deleting them.
+- Preserve and warn about internal names containing null characters instead of stripping them into plausible but corrupted text.
+- Skip internal edits when damaged name-table bounds could cause metadata loss.
+- Style combo-box drop-downs and arrows explicitly in the Windows GUI.
+
+### Fixes and cleanup
+
+- Fix `discard_nonfont` on Windows to use `source.rename(target)` instead of `os.link()`, avoiding `PermissionError` and supporting FAT32/exFAT and network shares while still refusing overwrites and preserving timestamps.
+- Read only the 4-byte header before deciding whether a file is a candidate for `DESCARTADOS`, avoiding reading valid fonts twice.
+- Fall back to the cleaned original name when `anyascii` returns an empty or placeholder-only result for a non-Latin name.
+- Translate `DISCARD:` and `REASON:` in the Spanish GUI detail view; update the Spanish log hint to match the centralized `logs/` folder; fix missing commas in the confirmation dialog (ES/EN); clarify excluded folder errors for `DESCARTADOS`.
+- Remove unused legacy `--log-per-folder` code from the worker.
+- Fix mojibake in `smoke_windows.py` and changelog history.
+- Keep `check_dependencies.py` informational in CI (`continue-on-error: true`) so temporary PyPI outages do not block tests or builds.
+
+## Prior history (as Font Rename Neo)
+
+- **0.4.0 (2026-10-07)**: Separated package, module, commands, settings and logs as Font Rename Neo. Added `--version` and bundled Qt Spanish translations, centralized logs beside the executable, integrated preview table and confirmed worker events.
+- **0.3.2 (2026-10-07)**: Preferred name records decoded with their declared encoding over guessed names or names containing null characters, preventing corrupted legacy Korean records from overriding valid localized names.
+- **0.3.1**: Preserved filesystem modification/access timestamps and Windows creation timestamps across edits, backups and extracted collection members.
+- **0.3.0**: Added cooperative cancellation checkpoints, bounded provenance caching (64 entries / 16 MiB), style recovery with `Unknown` placeholder, format-0 zero-padding compaction, ambiguous Mac Roman preservation, timestamped session logs and `BAK` subfolders.
+- **0.2.10**: Fixed Linux filename-length failures for long non-Latin names by enforcing UTF-8 byte limits alongside Windows UTF-16 limits.
+- **0.2.9**: First public fork release covering preview-first workflow, Windows filename rules, exact binary deduplication, metadata collision suffixes, transliteration, CFF/name manicule cleanup and Python 3.12–3.14 CI.
+
+## Upstream heritage
+
+Derived from the MIT-licensed `font-rename-fm` (Jay Soren / Futuremotion) and `whtsky/font-rename`. Original authorship and license notice are preserved in `LICENSE`.

@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+*.spec
+*.log
+*.png
+!assets/*.png
+*.code-workspace
+buildnotes.txt
+poetry.lock
+reports/

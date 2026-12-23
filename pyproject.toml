@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aoni-font-renamer"
+version = "0.5.0.dev0"
+description = "Preview-first font renamer with exact deduplication, transliteration, optional internal-name cleanup and Windows GUI."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{name = "jabrugger"}]
+keywords = ["font", "rename", "typeface", "unpack", "ttf", "otf", "ttc", "otc", "woff", "woff2"]
+dependencies = [
+  "fonttools>=4.55.3,<5",
+  "faust-cchardet>=2.1.19,<3",
+  "anyascii>=0.3.3,<1",
+  "brotli>=1.2.0,<2",
+]
+
+[project.optional-dependencies]
+gui = ["PySide6>=6.10,<7"]
+build = ["PySide6>=6.10,<7", "pyinstaller>=6.20,<7"]
+
+[project.scripts]
+aoni-font-renamer = "aoni_font_renamer.rename:main"
+
+[project.gui-scripts]
+aoni-font-renamer-gui = "aoni_font_renamer.gui.app:main"
+
+[project.urls]
+Repository = "https://github.com/jabrugger/aoni-font-renamer"
+
+[tool.setuptools.packages.find]
+include = ["aoni_font_renamer*"]
