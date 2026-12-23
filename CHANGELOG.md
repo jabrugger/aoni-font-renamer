@@ -11,6 +11,10 @@
 ### Features
 
 - Add WOFF and WOFF2 renaming, exact-byte deduplication and optional internal-name cleanup, preserving web format, metadata, private data, backups and original timestamps. Add `brotli` for WOFF2. Equivalent desktop and web files are kept; deduplication remains byte-for-byte only.
+- Replace the legacy "F" icon with a new bold typographic "A" monogram for Aoni Font Renamer.
+- Add switchable **Actividad / Resultados** tabs so console output remains accessible after a run completes.
+- Emit real determinate progress (`N/M` and current filename) from the worker during preview, apply and internal-name normalization.
+- Add folder drag-and-drop onto the main window, balanced 2×3 option checkbox layout, a **Status** filter dropdown, an empty-run message when a folder is already clean, and a right-click context menu on results (open folder, copy path, open `BAK`, open `DESCARTADOS`).
 - Add optional `--quarantine-invalid` / **Move non-font files / Mover archivos no válidos** to preview moving zero-byte files and unrecognized font signatures to sibling `DESCARTADOS` folders, preserving dates and avoiding overwrites while keeping recognizable damaged fonts.
 - Reconstruct identifiable damaged English Mac Roman name directories from matching Windows English fields when surviving records agree; recode text and preserve intact records.
 - Recover zero-only English Macintosh name records from coherent Windows English records of the same field, validating target encoding and PostScript restrictions.

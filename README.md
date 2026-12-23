@@ -124,7 +124,7 @@ set QT_QPA_PLATFORM=offscreen
 python -m unittest discover -v
 ```
 
-All 119 tests (91 engine, 28 GUI) generate their own disposable fonts; no user font collection is included in the repository.
+All 124 tests (91 engine, 33 GUI) generate their own disposable fonts; no user font collection is included in the repository.
 
 ## License
 

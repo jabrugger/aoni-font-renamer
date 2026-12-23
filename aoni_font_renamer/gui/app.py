@@ -1,3 +1,4 @@
+import json
 import re
 import sys
 import tempfile
@@ -6,8 +7,8 @@ from pathlib import Path
 from PySide6.QtCore import QLocale, QSettings, Qt, QUrl, QTranslator, QLibraryInfo
 from PySide6.QtGui import QDesktopServices, QFont, QIcon
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog,
-    QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox,
-    QPlainTextEdit, QProgressBar, QStackedWidget, QStyle, QPushButton, QSplitter, QVBoxLayout, QWidget)
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox,
+    QPlainTextEdit, QProgressBar, QTabWidget, QStyle, QPushButton, QSplitter, QVBoxLayout, QWidget)
 
 from .. import __version__
 from .model import Options, build_arguments, unique_folders, worker_command, default_log_directory
@@ -43,6 +44,12 @@ TEXT = {
   'close':'Para cerrar, se cancelará entre fuentes. Los cambios ya terminados se conservarán. ¿Solicitar la cancelación?',
   'summary':'{changes} cambios · {duplicates} duplicados · {errors} errores',
   'select_folder':'Elegir carpeta de fuentes', 'choose_log':'Carpeta de logs', 'idle':'VISTA PREVIA PRIMERO',
+  'tab_activity':'Actividad', 'tab_results':'Resultados',
+  'folder_placeholder':'Arrastrá una carpeta aquí o elegila con el botón…',
+  'progress_preview_file':'Analizando {current}/{total}',
+  'progress_apply_file':'Aplicando {current}/{total}',
+  'progress_preview_internal':'Revisando nombres internos {current}/{total}',
+  'progress_apply_internal':'Normalizando nombres internos {current}/{total}',
  },
  'en': {
   'subtitle':'Bring order to your font collection.', 'folders':'Folder',
@@ -72,6 +79,12 @@ TEXT = {
   'close':'Closing requests cancellation between fonts. Completed changes will be retained. Request cancellation?',
   'summary':'{changes} changes · {duplicates} duplicates · {errors} errors',
   'select_folder':'Choose a font folder', 'choose_log':'Log folder', 'idle':'PREVIEW FIRST',
+  'tab_activity':'Activity', 'tab_results':'Results',
+  'folder_placeholder':'Drop a folder here or choose one…',
+  'progress_preview_file':'Analyzing {current}/{total}',
+  'progress_apply_file':'Applying {current}/{total}',
+  'progress_preview_internal':'Checking internal names {current}/{total}',
+  'progress_apply_internal':'Normalizing internal names {current}/{total}',
  }
 }
 
@@ -141,6 +154,7 @@ class MainWindow(QMainWindow):
         self.close_pending = False
         self.result = None
         self.setWindowTitle('Aoni Font Renamer')
+        self.setAcceptDrops(True)
         assets = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[2]))/'assets'
         self.setWindowIcon(QIcon(str(assets/'aoni-font-renamer.ico')))
         self.resize(1120, 940)
@@ -224,12 +238,12 @@ class MainWindow(QMainWindow):
         self.remove_button = self._button('remove',self._remove_folders)
         self.remove_button.hide()
         self.recursive = QCheckBox()
+        self.recursive.setCursor(Qt.CursorShape.PointingHandCursor)
         self.recursive.setChecked(True)
         self.recursive.toggled.connect(self._invalidate_preview)
         self.labels.append((self.recursive,'recursive'))
         folder_row.addWidget(self.recursive)
         layout.addLayout(folder_row)
-        option_row = QHBoxLayout()
         self.checkboxes = {}
         for key in ['normalize','dedup','transliterate','save_log','quarantine']:
             checkbox=QCheckBox()
@@ -238,21 +252,27 @@ class MainWindow(QMainWindow):
             checkbox.toggled.connect(self._invalidate_preview)
             self.labels.append((checkbox,key))
             self.checkboxes[key]=checkbox
-            if key != 'quarantine':
-                option_row.addWidget(checkbox)
         self.skip_preview=QCheckBox()
+        self.skip_preview.setCursor(Qt.CursorShape.PointingHandCursor)
         self.skip_preview.setChecked(False)
         self.skip_preview.toggled.connect(self._invalidate_preview)
         self.labels.append((self.skip_preview,'skip_preview'))
-        option_row.addWidget(self.skip_preview)
-        option_row.addStretch()
+        options_bar = QHBoxLayout()
+        option_grid = QGridLayout()
+        option_grid.setContentsMargins(0, 0, 0, 0)
+        option_grid.setHorizontalSpacing(18)
+        option_grid.setVerticalSpacing(4)
+        option_grid.addWidget(self.checkboxes['normalize'], 0, 0)
+        option_grid.addWidget(self.checkboxes['dedup'], 0, 1)
+        option_grid.addWidget(self.checkboxes['transliterate'], 0, 2)
+        option_grid.addWidget(self.checkboxes['quarantine'], 1, 0)
+        option_grid.addWidget(self.checkboxes['save_log'], 1, 1)
+        option_grid.addWidget(self.skip_preview, 1, 2)
+        options_bar.addLayout(option_grid)
+        options_bar.addStretch()
         self.log_settings=QPushButton('Logs\u2026')
-        option_row.addWidget(self.log_settings)
-        layout.addLayout(option_row)
-        discard_row = QHBoxLayout()
-        discard_row.addWidget(self.checkboxes['quarantine'])
-        discard_row.addStretch()
-        layout.addLayout(discard_row)
+        options_bar.addWidget(self.log_settings, alignment=Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(options_bar)
         self.log_panel=QWidget()
         log_row=QHBoxLayout(self.log_panel)
         log_row.setContentsMargins(0,0,0,0)
@@ -265,7 +285,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.log_panel)
         self.log_panel.hide()
         self.log_settings.clicked.connect(lambda:self.log_panel.setVisible(not self.log_panel.isVisible()))
-        self.view_stack=QStackedWidget()
+        self.view_stack=QTabWidget()
         activity_panel,al=self._panel('output')
         toolbar=QHBoxLayout()
         toolbar.addWidget(self._label('output_hint'))
@@ -278,9 +298,9 @@ class MainWindow(QMainWindow):
         self.output.setMaximumBlockCount(3000)
         self.output.setFont(QFont('Consolas',10))
         al.addWidget(self.output,1)
-        self.view_stack.addWidget(activity_panel)
+        self.view_stack.addTab(activity_panel, '')
         self.preview_view=PreviewWidget()
-        self.view_stack.addWidget(self.preview_view)
+        self.view_stack.addTab(self.preview_view, '')
         layout.addWidget(self.view_stack,1)
         self.progress = QProgressBar()
         self.progress.setRange(0, 1)
@@ -335,6 +355,9 @@ class MainWindow(QMainWindow):
         for button, key in self.buttons:
             button.setText(self.t(key))
         self.preview_view.set_language(self.language)
+        self.view_stack.setTabText(0, self.t('tab_activity'))
+        self.view_stack.setTabText(1, self.t('tab_results'))
+        self.folder_line.setPlaceholderText(self.t('folder_placeholder'))
         self.log_path.setPlaceholderText(str(default_log_directory()))
         self.log_path.setToolTip(self.t('log_hint'))
         self.log_browse.setToolTip(self.t('browse_log'))
@@ -481,10 +504,41 @@ class MainWindow(QMainWindow):
         self._refresh_controls()
         self.runner.start()
 
+    def _dropped_folder(self, event):
+        mime = event.mimeData()
+        if mime is not None and mime.hasUrls():
+            for url in mime.urls():
+                if url.isLocalFile():
+                    path = Path(url.toLocalFile())
+                    if path.is_dir():
+                        return path
+        return None
+
+    def dragEnterEvent(self, event):
+        if not self._busy() and self._dropped_folder(event) is not None:
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        folder = self._dropped_folder(event) if not self._busy() else None
+        if folder is not None:
+            event.acceptProposedAction()
+            self.add_folder_path(str(folder))
+        else:
+            event.ignore()
+
     def _append_output(self, text):
         self.preview_view.consume(text)
         for line in text.splitlines():
-            if line.startswith('LOG: '):
+            if line.startswith('GUI_EVENT: '):
+                try:
+                    payload = json.loads(line[11:])
+                except ValueError:
+                    continue
+                if payload.get('type') == 'progress':
+                    self._update_progress(payload)
+            elif line.startswith('LOG: '):
                 self.last_log = Path(line[5:])
         scrollbar = self.output.verticalScrollBar()
         at_bottom = scrollbar.value() >= scrollbar.maximum() - 5
@@ -495,6 +549,25 @@ class MainWindow(QMainWindow):
             scrollbar.setValue(scrollbar.maximum())
         for match in re.finditer(r'(\d+) changes, (\d+) byte-identical duplicates, (\d+) errors\.', text):
             self.summary = {'changes':match[1], 'duplicates':match[2], 'errors':match[3]}
+
+    def _update_progress(self, payload):
+        total = int(payload.get('total', 0))
+        current = int(payload.get('current', 0))
+        phase = payload.get('phase', 'file')
+        name = payload.get('name', '')
+        if total > 0:
+            self.progress.setRange(0, total)
+            self.progress.setValue(min(current, total))
+            if not (self.cancel_file and self.cancel_file.exists()):
+                if phase == 'internal':
+                    key = 'progress_apply_internal' if self.running_apply else 'progress_preview_internal'
+                else:
+                    key = 'progress_apply_file' if self.running_apply else 'progress_preview_file'
+                text = self.t(key).format(current=min(current, total), total=total)
+                self.status.setText(text + (f' \u2014 {name}' if name else ''))
+        else:
+            self.progress.setRange(0, 1)
+            self.progress.setValue(1)
 
     def _store_result(self, code):
         self.result = code

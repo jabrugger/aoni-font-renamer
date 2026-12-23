@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 svg = b'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
 <rect x="4" y="4" width="248" height="248" rx="48" fill="#171c23"/>
 <rect x="20" y="20" width="216" height="216" rx="34" fill="none" stroke="#e2b97b" stroke-width="5"/>
-<path d="M62 54H198V103H181V77H105V119H155V103H173V158H155V142H105V179H133V201H62V179H80V77H62Z" fill="#e2b97b"/>
+<path fill-rule="evenodd" d="M114 54H142L188 178H204V200H150V178H162L155 160H101L94 178H106V200H52V178H68ZM128 86L108 140H148Z" fill="#e2b97b"/>
 </svg>'''
 assets = ROOT/'assets'
 assets.mkdir(exist_ok=True)

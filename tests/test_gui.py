@@ -414,6 +414,100 @@ class GuiTests(unittest.TestCase):
         from importlib.metadata import version
         self.assertIn('Aoni Font Renamer '+version('aoni-font-renamer'), self.window.footer.text())
 
+    def test_tabs_allow_switching_between_activity_and_results(self):
+        from PySide6.QtWidgets import QTabWidget
+        self.assertIsInstance(self.window.view_stack, QTabWidget)
+        self.assertEqual(self.window.view_stack.tabText(0), 'Actividad')
+        self.assertEqual(self.window.view_stack.tabText(1), 'Resultados')
+        self.window.view_stack.setCurrentIndex(1)
+        self.assertEqual(self.window.view_stack.currentIndex(), 1)
+        self.window.view_stack.setCurrentIndex(0)
+        self.assertEqual(self.window.view_stack.currentIndex(), 0)
+        self.window.language_picker.setCurrentIndex(1)
+        self.assertEqual(self.window.view_stack.tabText(0), 'Activity')
+        self.assertEqual(self.window.view_stack.tabText(1), 'Results')
+
+    def test_real_progress_updates_from_worker_events(self):
+        make_font(self.folder / 'first.ttf')
+        make_font(self.folder / 'second.ttf')
+        (self.folder / 'empty.woff').touch()
+        self.window.checkboxes['quarantine'].setChecked(True)
+        self.window.add_folder_path(str(self.folder))
+        self.window.start_run(False)
+        self.assertEqual(self.window.progress.maximum(), 0)
+        seen = []
+        self.window.progress.valueChanged.connect(lambda v: seen.append((v, self.window.progress.maximum())))
+        loop = QEventLoop()
+        self.window.runner.finished.connect(loop.quit)
+        QTimer.singleShot(20000, loop.quit)
+        loop.exec()
+        self.app.processEvents()
+        self.assertTrue(any(maximum > 1 and value == maximum for value, maximum in seen), seen)
+        self.assertEqual(self.window.progress.value(), self.window.progress.maximum())
+        self.window._update_progress({'phase': 'file', 'current': 2, 'total': 5, 'name': 'Test.ttf'})
+        self.assertEqual(self.window.progress.maximum(), 5)
+        self.assertEqual(self.window.progress.value(), 2)
+        self.assertIn('2/5', self.window.status.text())
+        self.assertIn('Test.ttf', self.window.status.text())
+
+    def test_status_filter_and_empty_clean_message(self):
+        view = self.window.preview_view
+        view.consume("RENAME:\n  CURRENT: 'a.ttf'\n  NEW: 'A.ttf'\n  FOLDER: C:\\Fonts\nERROR (kept): C:\\Fonts\\b.ttf: bad\n")
+        view.finish()
+        self.assertEqual(view.proxy.rowCount(), 2)
+        view.status_filter.setCurrentIndex(view.status_filter.findData('error'))
+        self.assertEqual(view.proxy.rowCount(), 1)
+        self.assertEqual(view.proxy.index(0, 2).data(), 'b.ttf')
+        view.status_filter.setCurrentIndex(view.status_filter.findData('done'))
+        self.assertEqual(view.proxy.rowCount(), 0)
+        view.status_filter.setCurrentIndex(0)
+        view.reset()
+        self.window.add_folder_path(str(self.folder))
+        self.run_window(False)
+        self.assertEqual(len(view.rows), 0)
+        self.assertIn('ya está ordenada', view.detail_caption.text())
+        self.window.language_picker.setCurrentIndex(1)
+        self.assertIn('already in order', view.detail_caption.text())
+
+    def test_context_menu_actions_and_copy_path(self):
+        view = self.window.preview_view
+        row = {'actions': ['rename'], 'current': 'Font.ttf', 'new': 'Font.ttf', 'folder': str(self.folder), 'blocks': [], 'status': 'done', 'results': {}}
+        menu = view.build_context_menu(row)
+        actions = {action.text(): action for action in menu.actions() if action.text()}
+        self.assertTrue(actions['Abrir carpeta'].isEnabled())
+        self.assertTrue(actions['Copiar ruta'].isEnabled())
+        self.assertFalse(actions['Abrir carpeta BAK'].isEnabled())
+        self.assertFalse(actions['Abrir carpeta DESCARTADOS'].isEnabled())
+        (self.folder / 'BAK').mkdir()
+        (self.folder / 'DESCARTADOS').mkdir()
+        menu = view.build_context_menu(row)
+        actions = {action.text(): action for action in menu.actions() if action.text()}
+        self.assertTrue(actions['Abrir carpeta BAK'].isEnabled())
+        self.assertTrue(actions['Abrir carpeta DESCARTADOS'].isEnabled())
+        view._copy_row_path(row)
+        self.assertEqual(QApplication.clipboard().text(), str(self.folder / 'Font.ttf'))
+
+    def test_drag_and_drop_selects_dropped_folder(self):
+        from PySide6.QtCore import QMimeData, QPointF, QUrl, Qt
+        from PySide6.QtGui import QDragEnterEvent, QDropEvent
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(self.folder))])
+        enter = QDragEnterEvent(QPointF(10, 10), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        self.window.dragEnterEvent(enter)
+        self.assertTrue(enter.isAccepted())
+        drop = QDropEvent(QPointF(10, 10), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        self.window.dropEvent(drop)
+        self.assertEqual(self.window.folder_paths(), [str(self.folder)])
+        other = self.folder / 'other'
+        other.mkdir()
+        mime2 = QMimeData()
+        mime2.setUrls([QUrl.fromLocalFile(str(other))])
+        self.window.runner = object()
+        drop2 = QDropEvent(QPointF(10, 10), Qt.DropAction.CopyAction, mime2, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        self.window.dropEvent(drop2)
+        self.assertEqual(self.window.folder_paths(), [str(self.folder)])
+        self.window.runner = None
+
 
 if __name__ == '__main__':
     unittest.main()

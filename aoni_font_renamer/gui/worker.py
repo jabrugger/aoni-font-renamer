@@ -16,10 +16,16 @@ def main(argv=None):
     def event(path, phase, status):
         print('GUI_EVENT: ' + json.dumps({'path': str(path), 'phase': phase, 'status': status}, ensure_ascii=False), flush=True)
 
+    def progress(phase, current, total, name=''):
+        print('GUI_EVENT: ' + json.dumps({'type': 'progress', 'phase': phase, 'current': current, 'total': total, 'name': name}, ensure_ascii=False), flush=True)
+
     def process(renamer, paths):
-        for source in paths:
+        total = len(paths)
+        progress('file', 0, total)
+        for index, source in enumerate(paths, 1):
             if renamer.should_cancel():
                 break
+            progress('file', index - 1, total, source.name)
             if renamer.apply:
                 event(source, 'file', 'processing')
             errors, changed, duplicates = renamer.errors, renamer.changed, renamer.duplicates
@@ -29,14 +35,21 @@ def main(argv=None):
                           else ('done' if renamer.changed > changed or renamer.duplicates > duplicates
                                 else ('not_processed' if renamer.cancelled else 'unchanged')))
                 event(source, 'file', status)
+            progress('file', index, total, source.name)
 
     def normalize(renamer):
         reserved = renamer.reserved
+        items = [(key, ref) for key, ref in reserved.items()
+                 if ref.path.parent.name.casefold() != 'descartados'
+                 and ref.path.suffix.lower() in engine.SINGLE_FONT_SUFFIXES]
+        total = len(items)
         count = 0
+        progress('internal', 0, total)
         try:
-            for key, ref in list(reserved.items()):
+            for index, (key, ref) in enumerate(items, 1):
                 if renamer.should_cancel():
                     break
+                progress('internal', index - 1, total, ref.path.name)
                 renamer.reserved = {key: ref}
                 if renamer.apply:
                     event(ref.path, 'internal', 'processing')
@@ -45,6 +58,7 @@ def main(argv=None):
                 count += normalized
                 if renamer.apply:
                     event(ref.path, 'internal', 'error' if renamer.errors > errors else ('done' if normalized else 'unchanged'))
+                progress('internal', index, total, ref.path.name)
         finally:
             renamer.reserved = reserved
         return count

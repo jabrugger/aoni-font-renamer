@@ -3,23 +3,31 @@ import ast
 import json
 import re
 from pathlib import Path
-from PySide6.QtGui import QColor, QIcon, QPixmap, QPainter, QPen
-from PySide6.QtCore import Qt, QAbstractTableModel, QSortFilterProxyModel, QModelIndex
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QComboBox, QTableView, QPlainTextEdit, QSplitter, QHeaderView)
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPixmap, QPainter, QPen
+from PySide6.QtCore import Qt, QAbstractTableModel, QSortFilterProxyModel, QModelIndex, QUrl
+from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
+    QComboBox, QMenu, QTableView, QPlainTextEdit, QSplitter, QHeaderView)
 
 TEXT = {
  'es': {'discard':'Mover a DESCARTADOS', 'rename':'Renombrar', 'internal':'Limpiar nombre interno', 'duplicate':'Eliminar duplicado',
         'extract':'Extraer colección', 'error':'Error', 'warning':'Advertencia', 'all':'Todas las acciones',
+        'all_status':'Todos los estados',
         'search':'Buscar por nombre o carpeta…', 'headers':['Estado','Acción','Nombre actual','Nombre propuesto'],
         'folder':'Carpeta', 'detail':'Seleccioná un archivo para ver sus detalles.', 'keep':'Conservar',
+        'empty_clean':'Sin cambios pendientes: la carpeta ya está ordenada.',
+        'open_folder':'Abrir carpeta', 'copy_path':'Copiar ruta',
+        'open_bak':'Abrir carpeta BAK', 'open_discarded':'Abrir carpeta DESCARTADOS',
         'hint':'Los filtros solo cambian la vista. Se aplicará el resultado completo de la vista previa.',
         'summary':'Archivos: {files} · Renombrados: {rename} · Cambios internos: {internal} · Duplicados: {duplicate} · Descartados: {discard} · Errores: {error} · Advertencias: {warning}',
         'stale':'Configuración modificada: generá una nueva vista previa antes de aplicar.'},
  'en': {'discard':'Move to DESCARTADOS', 'rename':'Rename', 'internal':'Clean internal name', 'duplicate':'Remove duplicate',
         'extract':'Extract collection', 'error':'Error', 'warning':'Warning', 'all':'All actions',
+        'all_status':'All statuses',
         'search':'Search by name or folder…', 'headers':['Status','Action','Current name','Proposed name'],
         'folder':'Folder', 'detail':'Select a file to inspect its details.', 'keep':'Keep',
+        'empty_clean':'No changes needed: this folder is already in order.',
+        'open_folder':'Open folder', 'copy_path':'Copy path',
+        'open_bak':'Open BAK folder', 'open_discarded':'Open DESCARTADOS folder',
         'hint':'Filters only change the view. Applying processes the complete preview result.',
         'summary':'{files} files · {rename} renamed · {internal} internal edits · {duplicate} duplicates · {discard} discarded · {error} errors · {warning} warnings',
         'stale':'Configuration changed: generate a new preview before applying.'}
@@ -71,18 +79,21 @@ class PreviewFilter(QSortFilterProxyModel):
         owner=self.sourceModel().owner
         row=owner.rows[index]
         action=owner.action.currentData()
+        status=owner.status_filter.currentData()
         query=owner.search.text().casefold().strip()
-        return (not action or action in row['actions']) and (not query or query in (' '.join([row['current'],row['new'],row['folder']])).casefold())
+        return ((not action or action in row['actions'])
+                and (not status or row.get('status', 'preview') == status)
+                and (not query or query in (' '.join([row['current'],row['new'],row['folder']])).casefold()))
 
 
 class PreviewWidget(QWidget):
     def __init__(self,parent=None):
         super().__init__(parent)
-        self.language='es'; self.rows=[]; self.lookup={}; self.block=[]; self.applying=False
+        self.language='es'; self.rows=[]; self.lookup={}; self.block=[]; self.applying=False; self.has_completed_run=False
         layout=QVBoxLayout(self)
         self.summary=QLabel(); self.summary.setWordWrap(True); layout.addWidget(self.summary)
-        controls=QHBoxLayout(); self.search=QLineEdit(); self.action=QComboBox()
-        controls.addWidget(self.search,1); controls.addWidget(self.action); layout.addLayout(controls)
+        controls=QHBoxLayout(); self.search=QLineEdit(); self.action=QComboBox(); self.status_filter=QComboBox()
+        controls.addWidget(self.search,1); controls.addWidget(self.action); controls.addWidget(self.status_filter); layout.addLayout(controls)
         self.model=PreviewModel(self); self.proxy=PreviewFilter(self); self.proxy.setSourceModel(self.model)
         self.table=QTableView(); self.table.setModel(self.proxy)
         self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
@@ -116,6 +127,9 @@ class PreviewWidget(QWidget):
         self.hint=QLabel(); self.hint.setWordWrap(True); layout.addWidget(self.hint)
         self.search.textChanged.connect(self.filter_changed)
         self.action.currentIndexChanged.connect(self.filter_changed)
+        self.status_filter.currentIndexChanged.connect(self.filter_changed)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._show_context_menu)
         self.table.selectionModel().selectionChanged.connect(lambda *args:self.show_detail(self.selected_index()))
         self.set_language('es')
 
@@ -124,12 +138,17 @@ class PreviewWidget(QWidget):
         self.action.blockSignals(True); self.action.clear(); self.action.addItem(text['all'],'')
         for key in ['rename','internal','duplicate','extract','discard','error','warning']: self.action.addItem(text[key],key)
         self.action.setCurrentIndex(max(0,self.action.findData(selected))); self.action.blockSignals(False)
+        selected_status=self.status_filter.currentData()
+        self.status_filter.blockSignals(True); self.status_filter.clear(); self.status_filter.addItem(text['all_status'],'')
+        for key in ['preview','pending','processing','done','error','warning','unchanged','not_processed']:
+            self.status_filter.addItem(self.status_text({'status':key}),key)
+        self.status_filter.setCurrentIndex(max(0,self.status_filter.findData(selected_status))); self.status_filter.blockSignals(False)
         self.search.setPlaceholderText(text['search']); self.details.setPlaceholderText(text['detail'])
         self.splitter.handle(1).setToolTip('Arrastrá para ajustar la altura de la lista y los detalles.' if language=='es' else 'Drag to resize the list and details.')
         self.hint.setText(text['hint']); self.refresh(); self.show_detail(self.selected_index())
 
     def reset(self):
-        self.rows=[]; self.lookup={}; self.block=[]; self.applying=False; self.details.clear(); self.refresh()
+        self.rows=[]; self.lookup={}; self.block=[]; self.applying=False; self.has_completed_run=False; self.details.clear(); self.refresh()
 
     def stale(self): self.hint.setText(TEXT[self.language]['stale'])
 
@@ -175,7 +194,7 @@ class PreviewWidget(QWidget):
             elif self.block and not boundary: self.block.append(line)
         self.refresh()
 
-    def finish(self): self.flush(); self.refresh()
+    def finish(self): self.has_completed_run=True; self.flush(); self.refresh()
 
     def flush(self):
         if not self.block: return
@@ -225,6 +244,8 @@ class PreviewWidget(QWidget):
         self.refresh()
 
     def apply_event(self,event):
+        if event.get('type') == 'progress' or 'path' not in event:
+            return
         path=Path(event['path']); key=(str(path.parent).casefold(),path.name.casefold())
         index=self.lookup.get(key)
         if index is None: return
@@ -248,11 +269,53 @@ class PreviewWidget(QWidget):
             if row['status'] in ('processing','pending'): row['status']='not_processed'
         self.refresh()
 
+    def _open_directory(self, directory):
+        if directory.is_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(directory)))
+
+    def _copy_row_path(self, row):
+        value = str(Path(row['folder']) / row['current']) if row['folder'] else row['current']
+        QApplication.clipboard().setText(value)
+
+    def build_context_menu(self, row):
+        text = TEXT[self.language]
+        menu = QMenu(self)
+        folder = Path(row['folder']) if row['folder'] else None
+        open_folder = menu.addAction(text['open_folder'])
+        open_folder.setEnabled(folder is not None and folder.is_dir())
+        open_folder.triggered.connect(lambda checked=False: self._open_directory(folder))
+        copy_path = menu.addAction(text['copy_path'])
+        copy_path.triggered.connect(lambda checked=False: self._copy_row_path(row))
+        menu.addSeparator()
+        bak = folder / 'BAK' if folder is not None else None
+        open_bak = menu.addAction(text['open_bak'])
+        open_bak.setEnabled(bak is not None and bak.is_dir())
+        open_bak.triggered.connect(lambda checked=False: self._open_directory(bak))
+        discarded = folder / 'DESCARTADOS' if folder is not None else None
+        open_discarded = menu.addAction(text['open_discarded'])
+        open_discarded.setEnabled(discarded is not None and discarded.is_dir())
+        open_discarded.triggered.connect(lambda checked=False: self._open_directory(discarded))
+        return menu
+
+    def _show_context_menu(self, pos):
+        index = self.table.indexAt(pos)
+        if not index.isValid():
+            return
+        self.table.setCurrentIndex(index)
+        self.table.selectRow(index.row())
+        source = self.proxy.mapToSource(index)
+        if not source.isValid() or not 0 <= source.row() < len(self.rows):
+            return
+        menu = self.build_context_menu(self.rows[source.row()])
+        menu.exec(self.table.viewport().mapToGlobal(pos))
+
     def show_detail(self,index,*args):
         source=self.proxy.mapToSource(index)
         if not index.isValid() or not source.isValid() or not 0<=source.row()<len(self.rows):
             self.details.clear()
-            self.detail_caption.setText(TEXT[self.language]['detail'])
+            message = TEXT[self.language]['empty_clean'] if self.has_completed_run and not self.rows else TEXT[self.language]['detail']
+            self.detail_caption.setText(message)
+            self.details.setPlaceholderText(message)
             return
         row=self.rows[source.row()]; text=TEXT[self.language]
         self.detail_caption.setText(('Detalle de: ' if self.language=='es' else 'Details for: ')+row['current'])
