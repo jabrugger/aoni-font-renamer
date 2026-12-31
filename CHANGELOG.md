@@ -15,6 +15,7 @@
 
 ### Features
 
+- Add an **Acerca de / About** dialog to the Windows GUI with the package version, author, ideaworks website, MIT license, Qt LGPL notice, third-party notices and license texts.
 - Add WOFF and WOFF2 renaming, exact-byte deduplication and optional internal-name cleanup, preserving web format, metadata, private data, backups and original timestamps. Add `brotli` for WOFF2. Equivalent desktop and web files are kept; deduplication remains byte-for-byte only.
 - Replace the legacy "F" icon with a new bold typographic "A" monogram for Aoni Font Renamer.
 - Add switchable **Actividad / Resultados** tabs so console output remains accessible after a run completes.

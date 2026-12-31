@@ -87,6 +87,7 @@ The portable archive (`dist/AoniFontRenamer-<version>-windows-x64.zip`) bundles 
 - **Cooperative cancellation**: active Preview/Apply buttons turn into Stop and stop cleanly between font operations.
 - **Apply without preview / Aplicar sin vista previa**: unchecked on every startup; confirmation always defaults to **No**.
 - **Centralized logs**: stored in `logs/aoni_font_renamer[YYYY-MM-DD].log` beside the executable (or in `logs/` of the project directory when running from source). Configurable via **Logs…**. Screen buffer keeps the latest 3,000 lines; **Clear screen** never truncates log files.
+- **Acerca de / About**: version, author, project license, third-party notices and license texts.
 - **Spanish and English** UI, including Qt standard dialogs. No fonts, logs or telemetry are uploaded.
 
 ## Behavior
@@ -128,7 +129,7 @@ set QT_QPA_PLATFORM=offscreen
 python -m unittest discover -v
 ```
 
-All 131 tests (96 engine, 35 GUI) generate their own disposable fonts; no user font collection is included in the repository.
+All 132 tests (96 engine, 36 GUI) generate their own disposable fonts; no user font collection is included in the repository.
 
 ## License
 
