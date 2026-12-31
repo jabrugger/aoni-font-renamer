@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog,
     QPlainTextEdit, QProgressBar, QTabWidget, QStyle, QPushButton, QSplitter, QVBoxLayout, QWidget)
 
 from .. import __version__
+from .about import AboutDialog
 from .model import Options, build_arguments, unique_folders, worker_command, default_log_directory, default_manifest_path
 from .runner import EngineRunner
 from .preview import PreviewWidget
@@ -50,6 +51,7 @@ TEXT = {
   'progress_apply_file':'Aplicando {current}/{total}',
   'progress_preview_internal':'Revisando nombres internos {current}/{total}',
   'progress_apply_internal':'Normalizando nombres internos {current}/{total}',
+  'about':'Acerca de',
   'undo':'Deshacer último',
   'undo_tip':'Revierte renombres, cambios internos, descartados y duplicados restaurables de la última ejecución aplicada usando verificación SHA-256.',
   'undo_title':'Confirmar deshacer',
@@ -92,6 +94,7 @@ TEXT = {
   'progress_apply_file':'Applying {current}/{total}',
   'progress_preview_internal':'Checking internal names {current}/{total}',
   'progress_apply_internal':'Normalizing internal names {current}/{total}',
+  'about':'About',
   'undo':'Undo last',
   'undo_tip':'Reverts renames, internal edits, discarded files and restorable duplicates from the last applied run using SHA-256 verification.',
   'undo_title':'Confirm undo',
@@ -235,6 +238,8 @@ class MainWindow(QMainWindow):
         heading.addWidget(self._label('subtitle'))
         header.addLayout(heading)
         header.addStretch()
+        self.about_button = self._button('about', self._show_about)
+        header.addWidget(self.about_button)
         self.language_picker = QComboBox()
         self.language_picker.addItem('Español', 'es')
         self.language_picker.addItem('English', 'en')
@@ -687,6 +692,9 @@ class MainWindow(QMainWindow):
     def _open_log(self):
         if self.last_log is not None and self.last_log.is_file():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.last_log)))
+
+    def _show_about(self):
+        AboutDialog(self.language, self).exec()
 
     def _clear_output(self):
         self.output.clear()

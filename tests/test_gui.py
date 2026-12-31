@@ -383,6 +383,30 @@ class GuiTests(unittest.TestCase):
         self.assertIn('href="https://github.com/jabrugger/aoni-font-renamer"',self.window.footer.text())
         self.assertIn('Aoni Font Renamer',self.window.footer.text())
 
+    def test_about_dialog_shows_identity_and_notices(self):
+        from aoni_font_renamer import __version__
+        from aoni_font_renamer.gui.about import AboutDialog, DocumentDialog, license_texts_folder
+        self.assertEqual(self.window.about_button.text(), 'Acerca de')
+        with patch.object(AboutDialog, 'exec') as shown:
+            self.window.about_button.click()
+            shown.assert_called_once()
+        dialog = AboutDialog('es', self.window)
+        self.assertIn(__version__, dialog.version.text())
+        self.assertEqual(dialog.author.text(), 'Jorge Andr\u00e9s Brugger \u00b7 ideaworks')
+        self.assertIn('href="https://ideaworks.com.ar/"', dialog.website.text())
+        self.assertTrue(dialog.website.openExternalLinks())
+        self.assertIn('LGPL', dialog.qt_notice.text())
+        for button in (dialog.license_button, dialog.notices_button, dialog.texts_button):
+            self.assertTrue(button.isEnabled())
+        self.assertTrue((license_texts_folder()/'LGPL-3.0-only.txt').is_file())
+        shown = []
+        with patch.object(DocumentDialog, 'exec', new=lambda self: shown.append(self.text.toPlainText())):
+            dialog.notices_button.click()
+        self.assertIn('PySide6', shown[0])
+        self.window.language_picker.setCurrentIndex(1)
+        self.assertEqual(self.window.about_button.text(), 'About')
+        self.assertIn('Version', AboutDialog('en', self.window).version.text())
+
     def test_help_and_window_icon(self):
         self.assertEqual(self.window.language_picker.itemText(0),'Español')
         self.assertFalse(hasattr(self.window,'badge'))
