@@ -8,6 +8,7 @@ dist/
 *.log
 *.png
 !assets/*.png
+!docs/images/*.png
 *.code-workspace
 buildnotes.txt
 poetry.lock

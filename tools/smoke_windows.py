@@ -22,6 +22,8 @@ def main():
     assert f'Aoni Font Renamer {version("aoni-font-renamer")} (aoni_font_renamer)' in identity.stdout, identity.stdout
     assert not list(package.rglob('font_rename_fm*')), 'Legacy font_rename_fm accidentally bundled'
     assert not list(package.rglob('font_rename_neo*')), 'Legacy font_rename_neo accidentally bundled'
+    for pattern in ('*VirtualKeyboard*', '*virtualkeyboard*', 'Qt6Pdf*', 'Qt6Qml*', 'Qt6Quick*', 'Qt6Network*'):
+        assert not list(package.rglob(pattern)), f'Unused or GPL-only Qt component bundled: {pattern}'
 
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(temporary)/'Fonts with spaces \u5b57\u4f53'

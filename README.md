@@ -1,136 +1,129 @@
-# Aoni Font Renamer
+<p align="center">
+  <img src="assets/aoni-font-renamer.svg" width="112" alt="Aoni Font Renamer icon">
+</p>
 
-A standalone, preview-first font renaming tool with a cross-platform Python CLI and an optional Windows desktop GUI. It renames fonts from their internal names, removes byte-identical duplicates, transliterates non-Latin names, optionally normalizes internal display names and can quarantine empty or unrecognized files.
+<h1 align="center">Aoni Font Renamer</h1>
 
-Aoni Font Renamer unifies the former `font-rename-neo` engine and `font-rename-neo-gui` desktop interface into one independent repository and package (`aoni-font-renamer` / `aoni_font_renamer`). Its MIT-licensed engine heritage originates from `font-rename-fm` (Jay Soren / Futuremotion) and `whtsky/font-rename`; original authorship and license are preserved in [LICENSE](LICENSE).
+<p align="center">
+  Bring order to a folder full of fonts: clear names from each file's own metadata,<br>
+  exact duplicates removed, and a preview before anything changes.
+</p>
+
+<p align="center">
+  <b>English</b> · <a href="README.es.md">Español</a> ·
+  <a href="https://ideaworks.com.ar/software/aoni-font-renamer/">Product page</a>
+</p>
+
+> **Status: 0.5.0 Beta 1.** Ready to try. Keep a copy of your collection while you do, and read [Limits](#limits) first.
+
+![Preview of the Windows app: current and proposed names before applying](docs/images/gui-preview-en.png)
+
+## What it does
+
+`descarga (3).ttf` becomes `Liberation Sans Bold Italic.ttf`, because the name is read from inside the font.
+
+- **Preview first.** Nothing changes until you apply.
+- Renames **TTF, OTF, WOFF, WOFF2** and extracts the members of **TTC / OTC** collections (the collection is kept).
+- Removes only **byte-for-byte identical** copies, across all the folders you supply.
+- Never overwrites: different fonts with the same name get a descriptive suffix.
+- Transliterates non-Latin names as `Transliteration [Original]`.
+- Optionally cleans up internal display names (the original is saved in `BAK`).
+- Optionally moves empty or unrecognised files to `DESCARTADOS`.
+- **Undo** verified with SHA-256.
+- Works offline: no fonts, logs or usage data are sent anywhere.
 
 ## Install
 
-Requires Python 3.12 or later.
+### Windows app (no Python needed)
 
-**CLI only (no Qt required):**
+Download `AoniFontRenamer-<version>-windows-x64.zip` from [Releases](https://github.com/jabrugger/aoni-font-renamer/releases), extract **the whole folder** and run `AoniFontRenamer.exe`.
+
+The executables are not code-signed, so Windows SmartScreen may warn you the first time.
+
+### Command line (Python 3.12 or later)
+
+Install the wheel from [Releases](https://github.com/jabrugger/aoni-font-renamer/releases), or from a clone:
 
 ```console
 python -m pip install .
 ```
 
-**With desktop GUI:**
-
-```console
-python -m pip install -e ".[gui]"
-```
-
-**Development and Windows packaging:**
+The wheel is meant for the command line. For the desktop app use the ZIP above, or run it from a clone:
 
 ```console
 python -m venv .venv
-.venv\Scripts\python -m pip install -e ".[build]"
-```
-
-Verify the installed CLI with:
-
-```console
-python -m aoni_font_renamer --version
-```
-
-## CLI usage
-
-Preview is the default. No files are modified until `--apply` is supplied:
-
-```console
-python -m aoni_font_renamer "C:\Fonts"
-python -m aoni_font_renamer "C:\Fonts" "D:\MoreFonts"
-python -m aoni_font_renamer "C:\Fonts" --apply
-```
-
-You can also invoke the installed entry point `aoni-font-renamer` directly.
-
-### Options
-
-| Option | Effect |
-| --- | --- |
-| `--apply` | Apply renames, collection extraction, duplicate removal, optional normalization and quarantine. |
-| `--dry-run` | Explicit preview; incompatible with `--apply`. |
-| `--keep-duplicates` | Keep exact copies too, with distinct filenames. |
-| `--no-transliterate` | Use only the original internal name. |
-| `--normalize-internal` | Also clean internal display names; `--apply` creates backups in a sibling `BAK` subfolder. |
-| `--quarantine-invalid` | Move zero-byte files and files with unrecognized font signatures to sibling `DESCARTADOS` folders (preview unless `--apply`). |
-| `--no-recursive` | Process only files directly inside the supplied folders without descending into subfolders. |
-| `--manifest PATH` | Write a JSON manifest of applied operations for SHA-256 verified rollback with `--undo`. |
-| `--undo PATH` | Revert operations recorded in a JSON manifest (preview unless `--apply`). |
-| `--log [PATH]` | Append all output to a UTF-8 log and keep console output. Without `PATH`, uses `aoni_font_renamer[YYYY-MM-DD].log` in the current folder. |
-
-### Logging
-
-`--log` writes UTF-8 session logs with the running PC's local date/time and milliseconds on every line (including FontTools diagnostics), plus start/end markers, arguments and exit status. Existing contents are preserved; the parent folder must exist. If the log cannot be opened, processing stops before any font changes.
-
-## Windows GUI
-
-Launch from source with:
-
-```console
+.venv\Scripts\python -m pip install -e ".[gui]"
 .venv\Scripts\python launch_gui.py
 ```
 
-Or build the portable Windows x64 package:
+## Using the app
+
+1. **Choose folder** (or drag it onto the window). *Include subfolders* is on by default.
+2. Pick the options and press **Preview**.
+3. Check the **Results** tab: search, filter, open the detail of each change, or export to CSV / JSON.
+4. Press **Apply changes** and confirm.
+5. If something is not what you expected, press **Undo last** before closing the app.
+
+The interface is available in English and Spanish. Logs are written to `logs/` beside the executable.
+
+## Using the command line
 
 ```console
-.venv\Scripts\python tools/build_windows.py
-.venv\Scripts\python tools/smoke_windows.py
+aoni-font-renamer "C:\Fonts"                                   # preview
+aoni-font-renamer "C:\Fonts" --apply --manifest run.json       # apply, keeping an undo record
+aoni-font-renamer --undo run.json                              # preview the undo
+aoni-font-renamer --undo run.json --apply                      # undo
 ```
 
-The portable archive (`dist/AoniFontRenamer-<version>-windows-x64.zip`) bundles Python, Qt and the worker executable (`AoniFontRenamer/AoniFontRenamer.exe` and `worker/AoniFontRenamerWorker.exe`). Keep all extracted folders together. The application is not code-signed.
+`python -m aoni_font_renamer` works too.
 
-- **Single folder selection** with **Include subfolders / Incluir subcarpetas** enabled by default (`BAK` and `DESCARTADOS` are excluded).
-- **Integrated preview and live results**: searchable, filterable table showing pending, processing, confirmed completion, unchanged, error and not-processed states. Internal edits report independently from file operations. Supports exporting the filtered view to **CSV / JSON**.
-- **Safe Undo**: applied runs save a JSON manifest beside logs; **Deshacer último / Undo last** reverts renames, internal edits, discarded files, extractions and restorable duplicates with SHA-256 verification and confirmation defaulting to **No**.
-- **Cooperative cancellation**: active Preview/Apply buttons turn into Stop and stop cleanly between font operations.
-- **Apply without preview / Aplicar sin vista previa**: unchecked on every startup; confirmation always defaults to **No**.
-- **Centralized logs**: stored in `logs/aoni_font_renamer[YYYY-MM-DD].log` beside the executable (or in `logs/` of the project directory when running from source). Configurable via **Logs…**. Screen buffer keeps the latest 3,000 lines; **Clear screen** never truncates log files.
-- **Acerca de / About**: version, author, project license, third-party notices and license texts.
-- **Spanish and English** UI, including Qt standard dialogs. No fonts, logs or telemetry are uploaded.
+| Option | Effect |
+| --- | --- |
+| `--apply` | Apply the changes. Without it, only a preview. |
+| `--dry-run` | Explicit preview; cannot be combined with `--apply`. |
+| `--manifest PATH` | Record what was applied, so it can be undone. **Without it there is no undo.** |
+| `--undo PATH` | Revert a recorded run (preview unless `--apply`). |
+| `--keep-duplicates` | Keep identical copies, with distinct names. |
+| `--no-recursive` | Do not enter subfolders. |
+| `--no-transliterate` | Use only the original internal name. |
+| `--normalize-internal` | Clean internal display names; originals go to `BAK`. |
+| `--quarantine-invalid` | Move empty or unrecognised files to `DESCARTADOS`. |
+| `--log [PATH]` | Also write a UTF-8 log. |
 
-## Behavior
+## Limits
 
-- Recursively processes **TTF, OTF, WOFF, WOFF2, TTC and OTC** files. WOFF/WOFF2 keep their web format (Brotli included) and preserve optional web metadata and private data during internal-name edits. Symlinks and hidden paths starting with `.` are skipped.
-- Prefers valid native-language internal names; English Windows records take priority over legacy Macintosh records for Latin names. Detects some legacy records containing ASCII bytes mislabeled as Unicode.
-- Replaces forbidden Windows filename characters with `-`, normalizes whitespace/trailing dots and spaces, protects reserved device names and removes leading `☞` markers when followed by a name.
-- Transliterates non-Latin names as `Transliteration [Original]`, falling back to the original name if transliteration produces an empty/unusable result.
-- Deduplicates across all supplied folders using SHA-256 to narrow candidates and exact byte-by-byte comparison to decide. Only byte-identical files are removed.
-- Preserves distinct contents sharing a name using up to two descriptive fields (style, version, manufacturer, weight, width, PostScript name, unique ID), then a 12-digit SHA-256 prefix, and numbering as a final fallback.
-- Limits filename stems to 180 UTF-16 units and 235 UTF-8 bytes before the extension, reserving space for backups on 255-byte filesystems.
-- Extracts TTC/OTC members while retaining one original collection. A bad member does not block other members.
-- Keeps unreadable or damaged recognizable fonts for review. With `--quarantine-invalid`, only zero-byte files and unrecognized signatures are moved to `DESCARTADOS` without overwriting existing files.
-- Preserves original modification/access timestamps and Windows creation timestamps across internal edits, backups, extracted members and quarantined files.
-- Uses a bounded provenance cache (64 entries / 16 MiB) for validated backups so repeat runs stay safe and stable.
+- **Deleting duplicates is permanent** (they do not go to the Recycle Bin). They can be restored only with the undo record, while the kept copy is unchanged.
+- The undo record is written **when the run ends**. If the process is killed, crashes or the computer loses power in the middle, the changes already made have no undo.
+- In the app, **Undo last** covers only the latest run and is no longer offered after closing it. The record stays in `logs/manifests/` and can be used with `worker\AoniFontRenamerWorker.exe --undo <file> --apply`.
+- Anything inside a folder named `BAK` or `DESCARTADOS`, or starting with a dot, is skipped. This also applies when a **parent** of the chosen folder has such a name.
+- Symlinks are skipped. Duplicates are only detected when the files are identical byte for byte.
+- It does not install, activate, convert or draw fonts. Use it on your own collection folders, not on the system font folder.
+- The packaged app is Windows x64 only. The command line is tested on Windows and Linux; macOS is untested.
 
-## Optional internal-name normalization
+## How names are chosen
 
-With `--normalize-internal`:
+- Valid native-language internal names are preferred; English Windows records take priority over legacy Macintosh ones.
+- Characters that Windows does not allow become `-`; reserved device names are protected; a leading `☞` is removed.
+- Same name, different content: up to two descriptive fields (style, version, maker, weight, width…), then a short SHA-256 prefix, then a number.
+- Names are capped at 180 UTF-16 units and 235 UTF-8 bytes before the extension.
+- Damaged but recognisable fonts are kept untouched for you to review.
+- Original modification and creation dates are preserved.
 
-- Compacts redundant zero padding in validated format-0 name tables.
-- Cleans display family, style and full-name records (whitespace, control characters, leading `☞` markers) while preserving valid internal punctuation (`:`, `?`, `*`, `.`).
-- Recovers unusable nonempty style fields from matching records or coherent OS/2/head metadata (falling back to `Unknown` when evidence conflicts or is missing).
-- Recovers zero-only English Mac Roman display/PostScript records and identifiable damaged English Mac Roman record directories when matching Windows English records agree.
-- Removes leading manicules from CFF `FamilyName` and `FullName`.
-- Skips internal edits when damaged name-table bounds could cause metadata loss, and preserves ambiguous/null-containing records with warnings.
-- Removes invalidated `DSIG` signatures after edits, verifies round-trip parsing before replacing files and stores original bytes in `BAK/<filename>.original.bak`.
+With `--normalize-internal`, display family, style and full-name records are cleaned (padding, control characters, `☞`), invalid `DSIG` signatures are removed after edits, the result is re-read before replacing the file, and edits are skipped when a damaged table could lose metadata.
 
-## Tests
+## Development
 
 ```console
-python -m unittest discover -s tests -p "test_rename.py" -v
+python -m pip install -e ".[build]"
+python -m unittest discover -v          # set QT_QPA_PLATFORM=offscreen for headless runs
+python tools/build_windows.py
+python tools/smoke_windows.py
 ```
 
-For GUI tests as well (with Qt installed):
-
-```console
-set QT_QPA_PLATFORM=offscreen
-python -m unittest discover -v
-```
-
-All 132 tests (96 engine, 36 GUI) generate their own disposable fonts; no user font collection is included in the repository.
+The tests build their own throwaway fonts; no font files are stored in the repository. See [CONTRIBUTING](CONTRIBUTING.md), [SECURITY](SECURITY.md), [CHANGELOG](CHANGELOG.md) and [VERSIONING](VERSIONING.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Maintained by [jabrugger](https://github.com/jabrugger).
+[MIT](LICENSE). The engine derives from MIT-licensed work by Jay Soren / Futuremotion (`font-rename-fm`) and Wu Haotian ([`whtsky/font-rename`](https://github.com/whtsky/font-rename)). The Windows package includes Qt / PySide6 under the LGPL and other components listed in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md).
+
+Made by Jorge Andrés Brugger · [ideaworks](https://ideaworks.com.ar/)

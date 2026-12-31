@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog,
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
     QPlainTextEdit, QProgressBar, QTabWidget, QStyle, QPushButton, QSplitter, QVBoxLayout, QWidget)
 
-from .. import __version__
+from .. import __display_version__
 from .about import AboutDialog
 from .model import Options, build_arguments, unique_folders, worker_command, default_log_directory, default_manifest_path
 from .runner import EngineRunner
@@ -40,7 +40,7 @@ TEXT = {
   'preview_done':'Vista previa terminada. Podés aplicar los cambios.', 'preview_issues':'Vista previa terminada con errores. Revisá el log.',
   'done':'Ejecución terminada.', 'issues':'Ejecución terminada con errores. Revisá el log.', 'failed':'No se pudo ejecutar el motor.',
   'confirm_title':'Confirmar ejecución',
-  'confirm':'¿Está seguro de ejecutar el proceso sobre la carpeta seleccionada?\n\nSegún las opciones elegidas, el proceso puede renombrar archivos, modificar nombres internos, eliminar duplicados idénticos y mover archivos no válidos a DESCARTADOS.\nLos respaldos BAK cubren cambios internos; el borrado de duplicados no tiene deshacer.',
+  'confirm':'¿Está seguro de ejecutar el proceso sobre la carpeta seleccionada?\n\nSegún las opciones elegidas, el proceso puede renombrar archivos, modificar nombres internos, eliminar duplicados idénticos y mover archivos no válidos a DESCARTADOS.\n«Deshacer último» revierte la ejecución solo si termina normalmente y mientras la app siga abierta.',
   'invalid':'Revisá la selección', 'close_title':'Ejecución en curso',
   'close':'Para cerrar, se cancelará entre fuentes. Los cambios ya terminados se conservarán. ¿Solicitar la cancelación?',
   'summary':'{changes} cambios · {duplicates} duplicados · {errors} errores',
@@ -83,7 +83,7 @@ TEXT = {
   'preview_done':'Preview finished. You can apply changes.', 'preview_issues':'Preview finished with errors. Review the log.',
   'done':'Run finished.', 'issues':'Run finished with errors. Review the log.', 'failed':'The engine could not be started.',
   'confirm_title':'Confirm execution',
-  'confirm':'Are you sure you want to run the process on the selected folder?\n\nDepending on the selected options, the process may rename files, modify internal names, remove identical duplicates and move non-font files to DESCARTADOS.\nBAK backups cover internal changes; duplicate removal has no undo.',
+  'confirm':'Are you sure you want to run the process on the selected folder?\n\nDepending on the selected options, the process may rename files, modify internal names, remove identical duplicates and move non-font files to DESCARTADOS.\n“Undo last” reverts the run only if it finishes normally and while the app stays open.',
   'invalid':'Check your selection', 'close_title':'Run in progress',
   'close':'Closing requests cancellation between fonts. Completed changes will be retained. Request cancellation?',
   'summary':'{changes} changes · {duplicates} duplicates · {errors} errors',
@@ -343,7 +343,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(actions)
         self.footer = QLabel(
             f'<a href="https://github.com/jabrugger/aoni-font-renamer" style="color:#a2acba">'
-            f'Aoni Font Renamer {__version__}</a> &nbsp; &middot; &nbsp; MIT')
+            f'Aoni Font Renamer {__display_version__}</a> &nbsp; &middot; &nbsp; MIT')
         self.footer.setObjectName('muted')
         self.footer.setTextFormat(Qt.TextFormat.RichText)
         self.footer.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse |

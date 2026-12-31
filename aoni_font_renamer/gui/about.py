@@ -6,15 +6,15 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout
 
-from .. import __version__
+from .. import __display_version__
 
-WEBSITE = 'https://ideaworks.com.ar/'
+WEBSITE = 'https://ideaworks.com.ar/software/aoni-font-renamer/'
 
 TEXT = {
     'es': {
         'title': 'Acerca de Aoni Font Renamer',
         'version': 'Versión {version}',
-        'license': 'Licencia MIT. Parte del motor proviene de trabajo MIT de Futuremotion y colaboradores.',
+        'license': 'Licencia MIT. Parte del motor proviene de trabajo MIT de Futuremotion y Wu Haotian.',
         'qt': 'Usa Qt, PySide6 y Shiboken, © The Qt Company Ltd. y colaboradores, bajo GNU LGPL 3.0. '
               'Las copias de la LGPL y la GPL están en «Textos de licencias».',
         'project_license': 'Licencia MIT',
@@ -24,7 +24,7 @@ TEXT = {
     'en': {
         'title': 'About Aoni Font Renamer',
         'version': 'Version {version}',
-        'license': 'MIT License. Part of the engine comes from MIT work by Futuremotion and contributors.',
+        'license': 'MIT License. Part of the engine comes from MIT work by Futuremotion and Wu Haotian.',
         'qt': 'Uses Qt, PySide6 and Shiboken, © The Qt Company Ltd. and contributors, under the GNU LGPL 3.0. '
               'Copies of the LGPL and GPL are under “License texts”.',
         'project_license': 'MIT License',
@@ -76,7 +76,7 @@ class AboutDialog(QDialog):
         name = QLabel('Aoni Font Renamer')
         name.setObjectName('title')
         layout.addWidget(name)
-        self.version = self._text(layout, self.strings['version'].format(version=__version__))
+        self.version = self._text(layout, self.strings['version'].format(version=__display_version__))
         self.author = self._text(layout, 'Jorge Andrés Brugger · ideaworks')
         self.website = self._text(layout, f'<a href="{WEBSITE}" style="color:#e2b97b">{WEBSITE}</a>')
         self.website.setTextFormat(Qt.TextFormat.RichText)

@@ -11,6 +11,17 @@ ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / 'dist'
 
 
+# PyInstaller still collects these through Qt plugins even with the module
+# excludes below. Qt Virtual Keyboard is GPL/commercial only (no LGPL), and the
+# application uses none of them, so they must not be distributed.
+UNUSED_QT = (
+    'Qt6VirtualKeyboard.dll', 'plugins/platforminputcontexts/qtvirtualkeyboardplugin.dll',
+    'Qt6Pdf.dll', 'plugins/imageformats/qpdf.dll',
+    'Qt6Qml.dll', 'Qt6QmlMeta.dll', 'Qt6QmlModels.dll', 'Qt6QmlWorkerScript.dll', 'Qt6Quick.dll',
+    'Qt6Network.dll', 'plugins/generic/qtuiotouchplugin.dll', 'Qt6OpenGL.dll', 'opengl32sw.dll',
+)
+
+
 def build(name, script, extra):
     # Unrelated tools on PATH can supply incompatible DLLs with the same name
     # (for example Poppler's ICU instead of Windows' ICU used by Qt).
@@ -50,10 +61,13 @@ def main():
     build('AoniFontRenamerWorker', 'launch_worker.py', ['--console', '--collect-data', 'anyascii',
           '--collect-submodules', 'fontTools.ttLib.tables', '--hidden-import', 'fontTools.cffLib', '--hidden-import', 'brotli'])
     app = DIST/'AoniFontRenamer'
+    for relative in UNUSED_QT:
+        (app/'_internal'/'PySide6'/relative).unlink(missing_ok=True)
     worker = app/'worker'
     shutil.copytree(DIST/'AoniFontRenamerWorker', worker, dirs_exist_ok=True)
     shutil.copy2(ROOT/'LICENSE', app/'LICENSE')
-    for document in ('README.md', 'CHANGELOG.md', 'VERSIONING.md'):
+    for document in ('README.md', 'README.es.md', 'CHANGELOG.md', 'CHANGELOG.es.md',
+                     'VERSIONING.md', 'SECURITY.md', 'CONTRIBUTING.md'):
         shutil.copy2(ROOT/document, app/document)
     shutil.copy2(ROOT/'THIRD_PARTY_NOTICES.md', app/'THIRD_PARTY_NOTICES.md')
     notices = app/'licenses'
