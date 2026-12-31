@@ -384,16 +384,16 @@ class GuiTests(unittest.TestCase):
         self.assertIn('Aoni Font Renamer',self.window.footer.text())
 
     def test_about_dialog_shows_identity_and_notices(self):
-        from aoni_font_renamer import __version__
+        from aoni_font_renamer import __display_version__
         from aoni_font_renamer.gui.about import AboutDialog, DocumentDialog, license_texts_folder
         self.assertEqual(self.window.about_button.text(), 'Acerca de')
         with patch.object(AboutDialog, 'exec') as shown:
             self.window.about_button.click()
             shown.assert_called_once()
         dialog = AboutDialog('es', self.window)
-        self.assertIn(__version__, dialog.version.text())
+        self.assertIn(__display_version__, dialog.version.text())
         self.assertEqual(dialog.author.text(), 'Jorge Andr\u00e9s Brugger \u00b7 ideaworks')
-        self.assertIn('href="https://ideaworks.com.ar/"', dialog.website.text())
+        self.assertIn('href="https://ideaworks.com.ar/software/aoni-font-renamer/"', dialog.website.text())
         self.assertTrue(dialog.website.openExternalLinks())
         self.assertIn('LGPL', dialog.qt_notice.text())
         for button in (dialog.license_button, dialog.notices_button, dialog.texts_button):
@@ -433,6 +433,7 @@ class GuiTests(unittest.TestCase):
         self.assertTrue((self.folder/'Test Regular.ttf').exists())
 
     def test_aoni_identity(self):
+        from aoni_font_renamer import __display_version__
         from aoni_font_renamer.gui.model import worker_command
         from aoni_font_renamer.gui import worker
         self.assertEqual(self.window.windowTitle(), 'Aoni Font Renamer')
@@ -441,7 +442,8 @@ class GuiTests(unittest.TestCase):
         self.assertIn('aoni_font_renamer.gui.worker', worker_command())
         self.assertNotIn('BAK', self.window.t('log_hint'))
         from importlib.metadata import version
-        self.assertIn('Aoni Font Renamer '+version('aoni-font-renamer'), self.window.footer.text())
+        self.assertEqual(version('aoni-font-renamer').replace('b', ' Beta '), __display_version__)
+        self.assertIn('Aoni Font Renamer '+__display_version__, self.window.footer.text())
 
     def test_tabs_allow_switching_between_activity_and_results(self):
         from PySide6.QtWidgets import QTabWidget

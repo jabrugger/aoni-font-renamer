@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.5.0 (unreleased)
+[Español](CHANGELOG.es.md)
+
+## 0.5.0 Beta 1 (`0.5.0b1`, unreleased)
+
+### Release preparation
+
+- Exclude unused Qt libraries and plugins from the Windows package, including Qt Virtual Keyboard, which is not offered under the LGPL.
+- Add the missing copyright notice for Wu Haotian (`whtsky/font-rename`).
+- Correct the confirmation message about what can be undone.
+- The About dialog links to the product page; documentation in English and Spanish.
 
 ### Standalone unification
 

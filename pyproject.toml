@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aoni-font-renamer"
-version = "0.5.0.dev0"
+version = "0.5.0b1"
 description = "Preview-first font renamer with exact deduplication, transliteration, optional internal-name cleanup and Windows GUI."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -29,7 +29,9 @@ aoni-font-renamer = "aoni_font_renamer.rename:main"
 aoni-font-renamer-gui = "aoni_font_renamer.gui.app:main"
 
 [project.urls]
+Homepage = "https://ideaworks.com.ar/software/aoni-font-renamer/"
 Repository = "https://github.com/jabrugger/aoni-font-renamer"
+Changelog = "https://github.com/jabrugger/aoni-font-renamer/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 include = ["aoni_font_renamer*"]

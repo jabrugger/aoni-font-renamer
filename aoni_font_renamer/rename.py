@@ -17,7 +17,7 @@ from fontTools.ttLib import TTCollection, TTFont
 try:
     from . import __version__ as PACKAGE_VERSION
 except ImportError:
-    PACKAGE_VERSION = '0.5.0.dev0'
+    PACKAGE_VERSION = '0.5.0b1'
 
 from .logging_utils import (FontDiagnosticHandler, TeeOutput, TimestampedLog,
                             font_diagnostics, local_timestamp, text_log)
