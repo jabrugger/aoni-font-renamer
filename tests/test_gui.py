@@ -594,6 +594,50 @@ class GuiTests(unittest.TestCase):
         self.assertFalse(self.window.undo_button.isEnabled())
         self.assertFalse((self.folder / 'BAK').exists())
 
+    def test_undo_last_is_offered_after_reopening_the_app(self):
+        from PySide6.QtWidgets import QMessageBox
+        make_font(self.folder / 'source.ttf')
+        original = (self.folder / 'source.ttf').read_bytes()
+        self.window.add_folder_path(str(self.folder))
+        self.run_window()
+        self.run_window(True)
+        reopened = MainWindow(persist=False)
+        self.addCleanup(reopened.deleteLater)
+        reopened.log_path.setText(str(self.folder / 'logs'))
+        self.assertTrue(reopened.undo_button.isEnabled())
+        with patch.object(QMessageBox, 'question', return_value=QMessageBox.StandardButton.No) as confirm:
+            reopened.undo_button.click()
+        self.assertIn(str(self.folder), confirm.call_args.args[2])
+        reopened.start_undo()
+        loop = QEventLoop()
+        reopened.runner.finished.connect(loop.quit)
+        QTimer.singleShot(20000, loop.quit)
+        loop.exec()
+        self.app.processEvents()
+        self.assertEqual(reopened.result, 0)
+        self.assertEqual((self.folder / 'source.ttf').read_bytes(), original)
+        self.assertFalse(reopened.undo_button.isEnabled())
+        third = MainWindow(persist=False)
+        self.addCleanup(third.deleteLater)
+        third.log_path.setText(str(self.folder / 'logs'))
+        self.assertFalse(third.undo_button.isEnabled())
+
+    def test_detail_shows_each_operation_once(self):
+        make_font(self.folder / 'source.ttf')
+        self.window.add_folder_path(str(self.folder))
+        view = self.window.preview_view
+        for apply in (False, True):
+            self.run_window(apply)
+            view.table.selectRow(0)
+            self.assertEqual(view.details.toPlainText().count('RENOMBRAR:'), 1, view.details.toPlainText())
+
+    def test_interface_assets_ship_inside_the_package(self):
+        import aoni_font_renamer.gui
+        assets = Path(aoni_font_renamer.gui.__file__).parent / 'assets'
+        for name in ('aoni-font-renamer.ico', 'checkbox-checked.svg', 'combo-arrow.svg'):
+            self.assertTrue((assets / name).is_file(), name)
+        self.assertIn('assets/*', (Path(__file__).resolve().parents[1] / 'pyproject.toml').read_text(encoding='utf-8'))
+
 
 if __name__ == '__main__':
     unittest.main()

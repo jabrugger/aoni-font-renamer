@@ -29,9 +29,13 @@ def default_log_directory():
     return base / 'logs'
 
 
-def default_manifest_path(log_directory=''):
+def manifest_directory(log_directory=''):
     base = Path(log_directory.strip()).expanduser().absolute() if log_directory.strip() else default_log_directory()
-    return base / 'manifests' / f'aoni_manifest_{datetime.now().strftime("%Y%m%d_%H%M%S_%f")}.json'
+    return base / 'manifests'
+
+
+def default_manifest_path(log_directory=''):
+    return manifest_directory(log_directory) / f'aoni_manifest_{datetime.now().strftime("%Y%m%d_%H%M%S_%f")}.json'
 
 
 def unique_folders(folders):

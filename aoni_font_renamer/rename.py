@@ -2,6 +2,7 @@
 """Rename font files safely, preserving distinct contents and Unicode names."""
 import argparse
 from collections import OrderedDict
+import contextlib
 from dataclasses import dataclass
 from datetime import datetime
 import hashlib
@@ -10,7 +11,6 @@ import json
 import os
 from pathlib import Path
 import sys
-import tempfile
 
 from fontTools.ttLib import TTCollection, TTFont
 
@@ -21,7 +21,7 @@ except ImportError:
 
 from .logging_utils import (FontDiagnosticHandler, TeeOutput, TimestampedLog,
                             font_diagnostics, local_timestamp, text_log)
-from .manifest import RunManifest, undo_manifest
+from .manifest import RunManifest, create_exclusive, undo_manifest, write_temp
 from .names import (DISPLAY_NAME_IDS, FONT_SUFFIXES, PREFERRED_IDS,
                     PREFERRED_NAME_IDS, SINGLE_FONT_SUFFIXES,
                     ambiguous_legacy_name, clean_display_name, clean_name,
@@ -91,22 +91,8 @@ def normalize_retained_names(renamer):
                             raise FileExistsError(f'Backup already exists; source kept: {backup}')
                         if ref.path.read_bytes() != original:
                             raise RuntimeError('Source changed; normalization skipped')
-                        backup.parent.mkdir(exist_ok=True)
-                        with backup.open('xb') as output:
-                            output.write(original)
-                        original_dates.restore(backup)
-                        temp_path = None
-                        try:
-                            with tempfile.NamedTemporaryFile(dir=ref.path.parent, delete=False) as output:
-                                temp_path = Path(output.name)
-                                output.write(updated)
-                            original_dates.restore(temp_path)
-                            if ref.path.read_bytes() != original:
-                                raise RuntimeError('Source changed; normalization skipped')
-                            os.replace(temp_path, ref.path)
-                        finally:
-                            if temp_path is not None:
-                                temp_path.unlink(missing_ok=True)
+                        # Recorded before any write. Not withdrawn on failure: undo
+                        # checks the font and removes a leftover backup.
                         if renamer.manifest is not None:
                             renamer.manifest.record(
                                 'normalize',
@@ -116,6 +102,20 @@ def normalize_retained_names(renamer):
                                 normalized_sha256=hashlib.sha256(updated).hexdigest(),
                                 original_dates=original_dates.to_dict(),
                             )
+                        backup.parent.mkdir(exist_ok=True)
+                        with backup.open('xb') as output:
+                            output.write(original)
+                            output.flush()
+                            os.fsync(output.fileno())
+                        original_dates.restore(backup)
+                        temp_path = write_temp(ref.path.parent, updated)
+                        try:
+                            original_dates.restore(temp_path)
+                            if ref.path.read_bytes() != original:
+                                raise RuntimeError('Source changed; normalization skipped')
+                            os.replace(temp_path, ref.path)
+                        finally:
+                            temp_path.unlink(missing_ok=True)
                     count += 1
                     did_change = True
         except Exception as exc:
@@ -160,6 +160,12 @@ class Renamer:
         self.normalized_origins = OrderedDict()
         self.normalized_origin_bytes = 0
         self.changed = self.duplicates = self.errors = 0
+
+    def journal(self, op, **fields):
+        """Wrap one mutation; its record reaches disk before the mutation starts."""
+        if self.manifest is None:
+            return contextlib.nullcontext()
+        return self.manifest.operation(op, **fields)
 
     def emit(self, payload):
         if self.on_event is not None:
@@ -293,19 +299,12 @@ class Renamer:
         if self.apply:
             if source.read_bytes() != data or ref.read() != data:
                 raise RuntimeError('File changed since comparison; duplicate kept')
-            original_dates = FileDates.capture(source)
-            source.unlink()
-            if self.manifest is not None:
-                if digest is None:
-                    digest = hashlib.sha256(data).digest()
-                self.manifest.record(
-                    'duplicate',
-                    source=str(source),
-                    keep=str(ref.original_path),
-                    keep_target=str(ref.path),
-                    sha256=digest.hex(),
-                    original_dates=original_dates.to_dict(),
-                )
+            if digest is None:
+                digest = hashlib.sha256(data).digest()
+            with self.journal('duplicate', source=str(source), keep=str(ref.original_path),
+                              keep_target=str(ref.path), sha256=digest.hex(),
+                              original_dates=FileDates.capture(source).to_dict()):
+                source.unlink()
         self.duplicates += 1
 
     def rename_font(self, source):
@@ -331,20 +330,14 @@ class Renamer:
             if self.apply:
                 if source.read_bytes() != data:
                     raise RuntimeError('Source changed since inspection; rename skipped')
-                if os.name == 'nt':
-                    # Windows rename refuses to overwrite an existing target.
-                    source.rename(target)
-                else:
-                    # POSIX rename can overwrite: create the destination exclusively.
-                    os.link(source, target)
-                    source.unlink()
-                if self.manifest is not None:
-                    self.manifest.record(
-                        'rename',
-                        source=str(source),
-                        target=str(target),
-                        sha256=digest.hex(),
-                    )
+                with self.journal('rename', source=str(source), target=str(target), sha256=digest.hex()):
+                    if os.name == 'nt':
+                        # Windows rename refuses to overwrite an existing target.
+                        source.rename(target)
+                    else:
+                        # POSIX rename can overwrite: create the destination exclusively.
+                        os.link(source, target)
+                        source.unlink()
             self.changed += 1
         self.remember(data, Retained(target, target if self.apply else source), digest)
 
@@ -391,20 +384,9 @@ class Renamer:
         self.emit({'type': 'op', 'action': 'extract', 'folder': str(source.parent),
                    'current': source.name, 'new': target.name, 'detail': detail})
         if self.apply:
-            with target.open('xb') as output:
-                output.write(data)
-            try:
-                (source_dates or FileDates.capture(source)).restore(target)
-            except Exception:
-                target.unlink()
-                raise
-            if self.manifest is not None:
-                self.manifest.record(
-                    'extract',
-                    collection=str(source),
-                    target=str(target),
-                    sha256=digest.hex(),
-                )
+            dates = source_dates or FileDates.capture(source)
+            with self.journal('extract', collection=str(source), target=str(target), sha256=digest.hex()):
+                create_exclusive(target, data, dates)
         self.remember(data, Retained(target, target, None if self.apply else data), digest)
         self.changed += 1
 
@@ -440,25 +422,20 @@ class Renamer:
             folder.mkdir(exist_ok=True)
             if source.read_bytes() != data:
                 raise RuntimeError('Source changed; move to discarded files skipped')
-            if os.name == 'nt':
-                # Windows rename refuses to overwrite an existing target, preserves dates,
-                # and works on FAT32/exFAT/network shares as well as NTFS.
-                source.rename(target)
-            else:
-                # POSIX rename can overwrite: create the destination exclusively.
-                os.link(source, target)
-                try:
-                    source.unlink()
-                except Exception:
-                    target.unlink()
-                    raise
-            if self.manifest is not None:
-                self.manifest.record(
-                    'discard',
-                    source=str(source),
-                    target=str(target),
-                    sha256=hashlib.sha256(data).hexdigest(),
-                )
+            with self.journal('discard', source=str(source), target=str(target),
+                              sha256=hashlib.sha256(data).hexdigest()):
+                if os.name == 'nt':
+                    # Windows rename refuses to overwrite an existing target, preserves dates,
+                    # and works on FAT32/exFAT/network shares as well as NTFS.
+                    source.rename(target)
+                else:
+                    # POSIX rename can overwrite: create the destination exclusively.
+                    os.link(source, target)
+                    try:
+                        source.unlink()
+                    except Exception:
+                        target.unlink()
+                        raise
         self.reserved[self.key(target)] = Retained(target, target if self.apply else source)
         self.changed += 1
         self.quarantined += 1
@@ -497,15 +474,22 @@ class Renamer:
 
 
 def collect_files(paths, recursive=True):
+    excluded = {'bak', 'descartados'}
     files = set()
     for path in paths:
         if not path.exists():
             raise FileNotFoundError(path)
-        candidates = (path.rglob('*') if recursive else path.iterdir()) if path.is_dir() else [path]
+        is_folder = path.is_dir()
+        # Only names from the chosen folder down count; its parents never exclude anything.
+        root = path.resolve() if is_folder else path.resolve().parent
+        if root.name.casefold() in excluded:
+            continue
+        candidates = (path.rglob('*') if recursive else path.iterdir()) if is_folder else [path]
         for candidate in candidates:
-            if (candidate.is_file() and not candidate.is_symlink()
-                    and candidate.suffix.lower() in FONT_SUFFIXES
-                    and not any(part.startswith('.') or part.casefold() in {'bak', 'descartados'} for part in candidate.parts)):
+            if not candidate.is_file() or candidate.is_symlink() or candidate.suffix.lower() not in FONT_SUFFIXES:
+                continue
+            parts = candidate.relative_to(path).parts if is_folder else (candidate.name,)
+            if not any(part.startswith('.') or part.casefold() in excluded for part in parts):
                 files.add(candidate.resolve())
     # Snapshot before mutation; extraction and renames do not affect traversal.
     return sorted(files, key=lambda path: str(path).casefold())
@@ -586,7 +570,9 @@ def run_command(args, parser, on_event=None):
     except OSError as exc:
         parser.error(str(exc))
     cancel_requested = args.cancel_file.exists if args.cancel_file is not None else None
-    manifest = RunManifest() if args.apply and args.manifest is not None else None
+    manifest = None
+    if args.apply and args.manifest is not None:
+        manifest = RunManifest(args.manifest, [path.resolve() for path in args.files])
     renamer = Renamer(args.apply, args.keep_duplicates, not args.no_transliterate, cancel_requested,
                       quarantine_invalid=args.quarantine_invalid, on_event=on_event, manifest=manifest)
     print('APPLY' if args.apply else 'PREVIEW: no files will be changed. Use --apply to apply.')
@@ -595,12 +581,7 @@ def run_command(args, parser, on_event=None):
         normalized = normalize_retained_names(renamer)
         print(f'{normalized} fonts with internal name changes.')
     if manifest is not None and manifest.operations:
-        try:
-            manifest.save(args.manifest)
-            print(f'MANIFEST: {args.manifest}')
-        except OSError as exc:
-            renamer.errors += 1
-            print(f'ERROR (manifest not saved): {args.manifest}: {exc}')
+        print(f'MANIFEST: {args.manifest}')
     print(f'{renamer.changed} changes, {renamer.duplicates} byte-identical duplicates, {renamer.errors} errors.')
     renamer.emit({'type': 'summary', 'changes': renamer.changed, 'duplicates': renamer.duplicates,
                   'quarantined': renamer.quarantined, 'errors': renamer.errors})

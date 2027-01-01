@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / 'dist'
+ASSETS = ROOT / 'aoni_font_renamer' / 'gui' / 'assets'
 
 
 # PyInstaller still collects these through Qt plugins even with the module
@@ -56,7 +57,7 @@ def main():
     exclude_args = [arg for mod in excludes for arg in ('--exclude-module', mod)]
     build('AoniFontRenamer', 'launch_gui.py', ['--windowed', '--copy-metadata', 'aoni-font-renamer',
           '--add-data', str(translation)+';translations',
-          '--icon', str(ROOT/'assets'/'aoni-font-renamer.ico'), '--add-data', str(ROOT/'assets')+';assets',
+          '--icon', str(ASSETS/'aoni-font-renamer.ico'), '--add-data', str(ASSETS)+';assets',
           *exclude_args])
     build('AoniFontRenamerWorker', 'launch_worker.py', ['--console', '--collect-data', 'anyascii',
           '--collect-submodules', 'fontTools.ttLib.tables', '--hidden-import', 'fontTools.cffLib', '--hidden-import', 'brotli'])

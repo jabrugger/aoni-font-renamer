@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/aoni-font-renamer.svg" width="112" alt="Aoni Font Renamer icon">
+  <img src="aoni_font_renamer/gui/assets/aoni-font-renamer.svg" width="112" alt="Aoni Font Renamer icon">
 </p>
 
 <h1 align="center">Aoni Font Renamer</h1>
@@ -29,7 +29,7 @@
 - Transliterates non-Latin names as `Transliteration [Original]`.
 - Optionally cleans up internal display names (the original is saved in `BAK`).
 - Optionally moves empty or unrecognised files to `DESCARTADOS`.
-- **Undo** verified with SHA-256.
+- **Undo** verified with SHA-256, also after closing the app or an interrupted run.
 - Works offline: no fonts, logs or usage data are sent anywhere.
 
 ## Install
@@ -48,7 +48,7 @@ Install the wheel from [Releases](https://github.com/jabrugger/aoni-font-renamer
 python -m pip install .
 ```
 
-The wheel is meant for the command line. For the desktop app use the ZIP above, or run it from a clone:
+For the desktop app use the ZIP above. The wheel also includes it (install the `gui` extra and run `aoni-font-renamer-gui`; it then keeps `logs/` next to the installed package). To run it from a clone:
 
 ```console
 python -m venv .venv
@@ -62,7 +62,7 @@ python -m venv .venv
 2. Pick the options and press **Preview**.
 3. Check the **Results** tab: search, filter, open the detail of each change, or export to CSV / JSON.
 4. Press **Apply changes** and confirm.
-5. If something is not what you expected, press **Undo last** before closing the app.
+5. If something is not what you expected, press **Undo last**. It is still offered after reopening the app.
 
 The interface is available in English and Spanish. Logs are written to `logs/` beside the executable.
 
@@ -93,9 +93,10 @@ aoni-font-renamer --undo run.json --apply                      # undo
 ## Limits
 
 - **Deleting duplicates is permanent** (they do not go to the Recycle Bin). They can be restored only with the undo record, while the kept copy is unchanged.
-- The undo record is written **when the run ends**. If the process is killed, crashes or the computer loses power in the middle, the changes already made have no undo.
-- In the app, **Undo last** covers only the latest run and is no longer offered after closing it. The record stays in `logs/manifests/` and can be used with `worker\AoniFontRenamerWorker.exe --undo <file> --apply`.
-- Anything inside a folder named `BAK` or `DESCARTADOS`, or starting with a dot, is skipped. This also applies when a **parent** of the chosen folder has such a name.
+- Each operation is written to the undo record **before** it is performed, so an interrupted run can be undone. A killed run may leave a `.aoni-tmp-*` file behind, which is safe to delete.
+- In the app, **Undo last** covers only the latest run. It is found in `logs/manifests/` under the log folder currently selected. Older records stay there and can be used with `worker\AoniFontRenamerWorker.exe --undo <file> --apply`.
+- An undo record that is deleted, or kept on a drive that is no longer available, cannot be used.
+- Inside the chosen folder, anything in a folder named `BAK` or `DESCARTADOS`, or whose name starts with a dot, is skipped. The names of the folders above the chosen one do not matter.
 - Symlinks are skipped. Duplicates are only detected when the files are identical byte for byte.
 - It does not install, activate, convert or draw fonts. Use it on your own collection folders, not on the system font folder.
 - The packaged app is Windows x64 only. The command line is tested on Windows and Linux; macOS is untested.

@@ -220,12 +220,12 @@ class PreviewWidget(QWidget):
             targets=row.setdefault('extracted',[])
             if new not in targets: targets.append(new)
             row['new']='; '.join(targets)
-        row['blocks'].append(detail[:12000])
+        # Applying reports each previewed operation again.
+        if detail[:12000] not in row['blocks']: row['blocks'].append(detail[:12000])
         self.lookup[key]=index
         if new and action!='extract': self.lookup[(folder.casefold(),new.casefold())]=index
 
     def apply_operation(self, event):
-        self.structured_mode = True
         self.block = []
         self._record_operation(
             event['action'],
@@ -268,6 +268,8 @@ class PreviewWidget(QWidget):
         self.refresh()
 
     def apply_event(self,event):
+        # The first progress event precedes any operation text, so nothing is recorded twice.
+        self.structured_mode = True
         event_type = event.get('type')
         if event_type == 'op':
             self.apply_operation(event)

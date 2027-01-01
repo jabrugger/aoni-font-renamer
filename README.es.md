@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/aoni-font-renamer.svg" width="112" alt="Icono de Aoni Font Renamer">
+  <img src="aoni_font_renamer/gui/assets/aoni-font-renamer.svg" width="112" alt="Icono de Aoni Font Renamer">
 </p>
 
 <h1 align="center">Aoni Font Renamer</h1>
@@ -29,7 +29,7 @@
 - Translitera nombres no latinos como `Transliteración [Original]`.
 - Opcionalmente limpia los nombres internos (el original queda en `BAK`).
 - Opcionalmente mueve archivos vacíos o no reconocidos a `DESCARTADOS`.
-- **Deshacer** con verificación SHA-256.
+- **Deshacer** con verificación SHA-256, también después de cerrar la app o de una ejecución interrumpida.
 - Funciona sin conexión: no envía fuentes, logs ni datos de uso.
 
 ## Instalación
@@ -48,7 +48,7 @@ Instalá el wheel desde [Releases](https://github.com/jabrugger/aoni-font-rename
 python -m pip install .
 ```
 
-El wheel está pensado para la línea de comandos. Para la app de escritorio usá el ZIP de arriba, o ejecutala desde un clon:
+Para la app de escritorio usá el ZIP de arriba. El wheel también la incluye (instalá el extra `gui` y ejecutá `aoni-font-renamer-gui`; en ese caso guarda `logs/` junto al paquete instalado). Para ejecutarla desde un clon:
 
 ```console
 python -m venv .venv
@@ -62,7 +62,7 @@ python -m venv .venv
 2. Marcá las opciones y tocá **Vista previa**.
 3. Revisá la pestaña **Resultados**: buscá, filtrá, mirá el detalle de cada cambio o exportá a CSV / JSON.
 4. Tocá **Aplicar cambios** y confirmá.
-5. Si algo no es lo que esperabas, tocá **Deshacer último** antes de cerrar la app.
+5. Si algo no es lo que esperabas, tocá **Deshacer último**. Sigue disponible al volver a abrir la app.
 
 La interfaz está en castellano e inglés. Los logs se guardan en `logs/`, junto al ejecutable.
 
@@ -93,9 +93,10 @@ También funciona con `python -m aoni_font_renamer`.
 ## Límites
 
 - **El borrado de duplicados es definitivo** (no van a la Papelera). Solo se recuperan con el registro de deshacer, mientras la copia conservada no haya cambiado.
-- El registro para deshacer se escribe **al terminar la ejecución**. Si el proceso se mata, se cuelga o se corta la luz a mitad de camino, los cambios ya hechos no se pueden deshacer.
-- En la app, **Deshacer último** cubre solo la última ejecución y deja de ofrecerse al cerrarla. El registro queda en `logs/manifests/` y se puede usar con `worker\AoniFontRenamerWorker.exe --undo <archivo> --apply`.
-- Se omite todo lo que esté dentro de una carpeta llamada `BAK` o `DESCARTADOS`, o que empiece con punto. También si una carpeta **superior** a la elegida se llama así.
+- Cada operación se escribe en el registro para deshacer **antes** de hacerse, así que una ejecución interrumpida se puede revertir. Una ejecución cortada puede dejar algún archivo `.aoni-tmp-*`, que se puede borrar.
+- En la app, **Deshacer último** cubre solo la última ejecución. Se busca en `logs/manifests/`, dentro de la carpeta de logs elegida. Los registros anteriores quedan ahí y se pueden usar con `worker\AoniFontRenamerWorker.exe --undo <archivo> --apply`.
+- Un registro borrado, o guardado en una unidad que ya no está disponible, no se puede usar.
+- Dentro de la carpeta elegida se omite lo que esté en una carpeta llamada `BAK` o `DESCARTADOS`, o cuyo nombre empiece con punto. Los nombres de las carpetas superiores a la elegida no importan.
 - Los enlaces simbólicos se omiten. Solo se detectan duplicados idénticos byte por byte.
 - No instala, activa, convierte ni dibuja fuentes. Usalo sobre tus carpetas de colección, no sobre la carpeta de fuentes del sistema.
 - La app empaquetada es solo para Windows x64. La línea de comandos se prueba en Windows y Linux; macOS no está probado.

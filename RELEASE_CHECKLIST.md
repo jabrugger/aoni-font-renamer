@@ -4,7 +4,7 @@
 
 - [ ] Version matches in `pyproject.toml`, `__init__.py` and `rename.py`; both changelogs updated.
 - [ ] Tests and `tools/smoke_windows.py` pass on the final build.
-- [ ] End-to-end check on **copies** of freely licensed fonts: preview writes nothing; apply then undo restores every file.
+- [ ] End-to-end check on **copies** of freely licensed fonts: preview writes nothing; apply then undo restores every file, also after killing the process mid-run.
 - [ ] No font files, personal paths or logs in the repository or in the packages.
 - [ ] `licenses/` in the ZIP is complete and no GPL-only component is bundled.
 - [ ] `SHA256SUMS.txt` generated for the published files.

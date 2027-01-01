@@ -11,8 +11,9 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog,
     QPlainTextEdit, QProgressBar, QTabWidget, QStyle, QPushButton, QSplitter, QVBoxLayout, QWidget)
 
 from .. import __display_version__
+from ..manifest import latest_pending_manifest, load_manifest
 from .about import AboutDialog
-from .model import Options, build_arguments, unique_folders, worker_command, default_log_directory, default_manifest_path
+from .model import Options, build_arguments, unique_folders, worker_command, default_log_directory, default_manifest_path, manifest_directory
 from .runner import EngineRunner
 from .preview import PreviewWidget
 
@@ -40,9 +41,9 @@ TEXT = {
   'preview_done':'Vista previa terminada. Podés aplicar los cambios.', 'preview_issues':'Vista previa terminada con errores. Revisá el log.',
   'done':'Ejecución terminada.', 'issues':'Ejecución terminada con errores. Revisá el log.', 'failed':'No se pudo ejecutar el motor.',
   'confirm_title':'Confirmar ejecución',
-  'confirm':'¿Está seguro de ejecutar el proceso sobre la carpeta seleccionada?\n\nSegún las opciones elegidas, el proceso puede renombrar archivos, modificar nombres internos, eliminar duplicados idénticos y mover archivos no válidos a DESCARTADOS.\n«Deshacer último» revierte la ejecución solo si termina normalmente y mientras la app siga abierta.',
+  'confirm':'¿Está seguro de ejecutar el proceso sobre la carpeta seleccionada?\n\nSegún las opciones elegidas, el proceso puede renombrar archivos, modificar nombres internos, eliminar duplicados idénticos y mover archivos no válidos a DESCARTADOS.\nCada operación se registra antes de hacerse: «Deshacer último» puede revertirla también después de cerrar la app o si el proceso se interrumpe.',
   'invalid':'Revisá la selección', 'close_title':'Ejecución en curso',
-  'close':'Para cerrar, se cancelará entre fuentes. Los cambios ya terminados se conservarán. ¿Solicitar la cancelación?',
+  'close':'Para cerrar, se cancelará entre fuentes. Los cambios ya terminados se conservarán y podrás revertirlos con «Deshacer último». ¿Solicitar la cancelación?',
   'summary':'{changes} cambios · {duplicates} duplicados · {errors} errores',
   'select_folder':'Elegir carpeta de fuentes', 'choose_log':'Carpeta de logs', 'idle':'VISTA PREVIA PRIMERO',
   'tab_activity':'Actividad', 'tab_results':'Resultados',
@@ -53,9 +54,9 @@ TEXT = {
   'progress_apply_internal':'Normalizando nombres internos {current}/{total}',
   'about':'Acerca de',
   'undo':'Deshacer último',
-  'undo_tip':'Revierte renombres, cambios internos, descartados y duplicados restaurables de la última ejecución aplicada usando verificación SHA-256.',
+  'undo_tip':'Revierte la última ejecución aplicada, incluso si se interrumpió o la app se cerró, con verificación SHA-256.',
   'undo_title':'Confirmar deshacer',
-  'undo_confirm':'¿Deshacer la última ejecución aplicada?\n\nSolo se revertirán archivos cuya huella SHA-256 coincida exactamente; nunca se sobrescribirán archivos nuevos ni modificados.',
+  'undo_confirm':'¿Deshacer la última ejecución aplicada?\n\nFecha: {date}\nCarpeta: {folder}\nOperaciones registradas por revertir: {count}\n\nSolo se revertirán archivos cuya huella SHA-256 coincida exactamente; nunca se sobrescribirán archivos nuevos ni modificados.',
   'undoing':'Deshaciendo última ejecución…',
   'undo_done':'Reversión completada.',
   'undo_issues':'Reversión terminada con advertencias. Revisá Actividad.',
@@ -83,9 +84,9 @@ TEXT = {
   'preview_done':'Preview finished. You can apply changes.', 'preview_issues':'Preview finished with errors. Review the log.',
   'done':'Run finished.', 'issues':'Run finished with errors. Review the log.', 'failed':'The engine could not be started.',
   'confirm_title':'Confirm execution',
-  'confirm':'Are you sure you want to run the process on the selected folder?\n\nDepending on the selected options, the process may rename files, modify internal names, remove identical duplicates and move non-font files to DESCARTADOS.\n“Undo last” reverts the run only if it finishes normally and while the app stays open.',
+  'confirm':'Are you sure you want to run the process on the selected folder?\n\nDepending on the selected options, the process may rename files, modify internal names, remove identical duplicates and move non-font files to DESCARTADOS.\nEach operation is recorded before it happens: “Undo last” can revert it even after closing the app or if the process is interrupted.',
   'invalid':'Check your selection', 'close_title':'Run in progress',
-  'close':'Closing requests cancellation between fonts. Completed changes will be retained. Request cancellation?',
+  'close':'Closing requests cancellation between fonts. Completed changes will be retained and can be reverted with “Undo last”. Request cancellation?',
   'summary':'{changes} changes · {duplicates} duplicates · {errors} errors',
   'select_folder':'Choose a font folder', 'choose_log':'Log folder', 'idle':'PREVIEW FIRST',
   'tab_activity':'Activity', 'tab_results':'Results',
@@ -96,9 +97,9 @@ TEXT = {
   'progress_apply_internal':'Normalizing internal names {current}/{total}',
   'about':'About',
   'undo':'Undo last',
-  'undo_tip':'Reverts renames, internal edits, discarded files and restorable duplicates from the last applied run using SHA-256 verification.',
+  'undo_tip':'Reverts the last applied run, even if it was interrupted or the app was closed, with SHA-256 verification.',
   'undo_title':'Confirm undo',
-  'undo_confirm':'Undo the last applied run?\n\nOnly files matching their recorded SHA-256 digest will be reverted; new or modified files are never overwritten.',
+  'undo_confirm':'Undo the last applied run?\n\nDate: {date}\nFolder: {folder}\nRecorded operations to revert: {count}\n\nOnly files matching their recorded SHA-256 digest will be reverted; new or modified files are never overwritten.',
   'undoing':'Undoing last run…',
   'undo_done':'Undo completed.',
   'undo_issues':'Undo finished with warnings. Review Activity.',
@@ -166,6 +167,7 @@ class MainWindow(QMainWindow):
         self.cancel_file = None
         self.last_log = None
         self.last_manifest = None
+        self.session_manifest = None
         self.pending_manifest = None
         self.preview_signature = None
         self.running_apply = False
@@ -174,7 +176,8 @@ class MainWindow(QMainWindow):
         self.result = None
         self.setWindowTitle('Aoni Font Renamer')
         self.setAcceptDrops(True)
-        assets = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[2]))/'assets'
+        # Package data in a checkout or wheel; the EXE unpacks them to _MEIPASS/assets.
+        assets = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))/'assets'
         self.setWindowIcon(QIcon(str(assets/'aoni-font-renamer.ico')))
         self.resize(1120, 940)
         self.setMinimumSize(940, 700)
@@ -192,7 +195,7 @@ class MainWindow(QMainWindow):
                 checkbox.setChecked(self.settings.value(key, key != 'quarantine', type=bool))
             self.log_path.setText(self.settings.value('log_directory', ''))
         self.folder_line.setText(self.folder_paths()[0] if self.folder_paths() else '')
-        self._refresh_controls()
+        self._reload_manifest()
 
     def t(self, key):
         return TEXT[self.language][key]
@@ -295,6 +298,7 @@ class MainWindow(QMainWindow):
         log_row.setContentsMargins(0,0,0,0)
         self.log_path=QLineEdit()
         self.log_path.textChanged.connect(self._invalidate_preview)
+        self.log_path.textChanged.connect(self._reload_manifest)
         self.log_browse=QPushButton('\u2026')
         self.log_browse.clicked.connect(self._browse_log)
         log_row.addWidget(self.log_path,1)
@@ -478,10 +482,28 @@ class MainWindow(QMainWindow):
                 QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
             self.start_run(True)
 
+    def _reload_manifest(self):
+        """Offer this session's run, or else the latest recorded one with changes left."""
+        found = self.session_manifest
+        if found is None:
+            latest = latest_pending_manifest(manifest_directory(self.log_path.text()))
+            found = latest.path if latest else None
+        self.last_manifest = found
+        self._refresh_controls()
+
     def _confirm_undo(self):
         if self._busy() or self.last_manifest is None or not self.last_manifest.is_file():
             return
-        if QMessageBox.question(self, self.t('undo_title'), self.t('undo_confirm'),
+        try:
+            manifest = load_manifest(self.last_manifest)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, self.t('invalid'), str(exc))
+            return
+        message = self.t('undo_confirm').format(
+            date=str(manifest.header.get('created_at', ''))[:19],
+            folder=', '.join(manifest.header.get('folders', [])),
+            count=len(manifest.pending()))
+        if QMessageBox.question(self, self.t('undo_title'), message,
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
             self.start_undo()
@@ -632,7 +654,7 @@ class MainWindow(QMainWindow):
             self.progress.setValue(1)
             code = self.result if self.result is not None else 2
             if code == 0:
-                self.last_manifest = None
+                self.last_manifest = self.session_manifest = None
                 key = 'undo_done'
             else:
                 key = 'undo_issues'
@@ -646,7 +668,7 @@ class MainWindow(QMainWindow):
         if self.running_apply:
             self.preview_view.finish_apply()
             if self.pending_manifest is not None and self.pending_manifest.is_file():
-                self.last_manifest = self.pending_manifest
+                self.last_manifest = self.session_manifest = self.pending_manifest
             self.pending_manifest = None
         else:
             self.preview_view.finish()
