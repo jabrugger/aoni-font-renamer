@@ -14,7 +14,7 @@
   <a href="https://ideaworks.com.ar/software/aoni-font-renamer/">Ficha del programa</a>
 </p>
 
-> **Estado: 0.5.0 Beta 1.** Lista para probar. Mientras tanto, guardá una copia de tu colección y leé antes los [Límites](#límites).
+> **Estado: 0.5.0 Beta 2.** Lista para probar. Mientras tanto, guardá una copia de tu colección y leé antes los [Límites](#límites).
 
 ![Vista previa de la app para Windows: nombre actual y propuesto antes de aplicar](docs/images/gui-preview-es.png)
 
