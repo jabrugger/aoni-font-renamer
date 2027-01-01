@@ -2,7 +2,16 @@
 
 [English](CHANGELOG.md)
 
-## 0.5.0 Beta 1 (sin publicar)
+## Sin publicar
+
+- El registro para deshacer se escribe antes de cada operación y no al final, así que una ejecución interrumpida o cerrada a la fuerza se puede revertir. Ahora es un diario JSON Lines; los registros de 0.5.0 Beta 1 siguen sirviendo con `--undo`.
+- Deshacer se puede volver a ejecutar si se interrumpe, y omite las operaciones que no llegaron a hacerse.
+- **Deshacer último** se ofrece también al reabrir la app, y la confirmación muestra fecha, carpeta y cantidad de operaciones.
+- Una carpeta superior a la elegida llamada `BAK`, `DESCARTADOS` o que empiece con punto ya no hace que se omita todo.
+- El wheel instalado incluye los archivos de la interfaz, ahora en `aoni_font_renamer/gui/assets/`.
+- El panel de detalle de Resultados ya no repite el bloque del archivo seleccionado.
+
+## 0.5.0 Beta 1
 
 Primera versión de Aoni Font Renamer como proyecto independiente: reúne el motor `font-rename-neo` y la interfaz de Windows `font-rename-neo-gui`.
 

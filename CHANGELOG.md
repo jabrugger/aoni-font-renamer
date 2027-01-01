@@ -2,7 +2,16 @@
 
 [Español](CHANGELOG.es.md)
 
-## 0.5.0 Beta 1 (`0.5.0b1`, unreleased)
+## Unreleased
+
+- The undo record is written before each operation instead of at the end of the run, so a killed or interrupted run can be undone. It is now a JSON Lines journal; records from 0.5.0 Beta 1 builds still work with `--undo`.
+- Undo can be run again after being interrupted, and skips operations that never happened.
+- **Undo last** is also offered after reopening the app, and its confirmation shows the date, folder and number of operations.
+- Folders above the chosen one no longer exclude everything when named `BAK`, `DESCARTADOS` or starting with a dot.
+- The installed wheel includes the interface assets, now in `aoni_font_renamer/gui/assets/`.
+- The Results detail panel no longer repeats the selected file's block.
+
+## 0.5.0 Beta 1 (`0.5.0b1`)
 
 ### Release preparation
 

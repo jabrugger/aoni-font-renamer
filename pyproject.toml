@@ -35,3 +35,6 @@ Changelog = "https://github.com/jabrugger/aoni-font-renamer/blob/main/CHANGELOG.
 
 [tool.setuptools.packages.find]
 include = ["aoni_font_renamer*"]
+
+[tool.setuptools.package-data]
+"aoni_font_renamer.gui" = ["assets/*"]
