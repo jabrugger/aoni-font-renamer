@@ -14,7 +14,7 @@
   <a href="https://ideaworks.com.ar/software/aoni-font-renamer/">Product page</a>
 </p>
 
-> **Status: 0.5.0 Beta 1.** Ready to try. Keep a copy of your collection while you do, and read [Limits](#limits) first.
+> **Status: 0.5.0 Beta 2.** Ready to try. Keep a copy of your collection while you do, and read [Limits](#limits) first.
 
 ![Preview of the Windows app: current and proposed names before applying](docs/images/gui-preview-en.png)
 

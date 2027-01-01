@@ -2,7 +2,7 @@
 
 [English](CHANGELOG.md)
 
-## Sin publicar
+## 0.5.0 Beta 2
 
 - El registro para deshacer se escribe antes de cada operación y no al final, así que una ejecución interrumpida o cerrada a la fuerza se puede revertir. Ahora es un diario JSON Lines; los registros de 0.5.0 Beta 1 siguen sirviendo con `--undo`.
 - Deshacer se puede volver a ejecutar si se interrumpe, y omite las operaciones que no llegaron a hacerse.

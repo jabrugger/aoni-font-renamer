@@ -2,7 +2,7 @@
 
 [Español](CHANGELOG.es.md)
 
-## Unreleased
+## 0.5.0 Beta 2 (`0.5.0b2`)
 
 - The undo record is written before each operation instead of at the end of the run, so a killed or interrupted run can be undone. It is now a JSON Lines journal; records from 0.5.0 Beta 1 builds still work with `--undo`.
 - Undo can be run again after being interrupted, and skips operations that never happened.
